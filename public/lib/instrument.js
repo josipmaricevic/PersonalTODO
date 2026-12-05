@@ -336,7 +336,7 @@ export function mountInstrument(element) {
   const dialog = doc.createElement('dialog')
   dialog.className = 'si-dialog'
   dialog.setAttribute('aria-label', 'Science instrument')
-  dialog.innerHTML = `<header class="si-dialog-head"><div><small>SWITCHBOARD / SCIENCE INSTRUMENT</small><h2></h2></div>
+  dialog.innerHTML = `<header class="si-dialog-head"><div><small>DRETVA / SCIENCE INSTRUMENT</small><h2></h2></div>
     <button type="button" data-si="close" class="si-close" aria-label="Close instrument" autofocus>${icon('close')}</button></header>
     <div class="si-switches" role="group" aria-label="Choose model"><button data-si="binary" type="button">Binary stars</button><button data-si="lorenz" type="button">Lorenz attractor</button></div>
     <div class="si-stage"><canvas aria-hidden="true"></canvas></div>

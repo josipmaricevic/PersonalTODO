@@ -157,7 +157,7 @@ function render() {
   const t = tabs.find((v) => v[0] === active)
   root.dataset.view = active
   $('#sd-title').textContent = t[1]
-  document.title = t[1] + ' · Switchboard'
+  document.title = t[1] + ' · Dretva'
   $('#sd-intro').innerHTML = section().intro?.(active) || intro[active]
   const date = app.today()
   $('#today-label').textContent = fmt(date, {
@@ -317,7 +317,7 @@ function exportCopy() {
   )
   const a = document.createElement('a')
   a.href = url
-  a.download = 'switchboard-' + app.today() + '.json'
+  a.download = 'dretva-' + app.today() + '.json'
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 2000)
 }
@@ -331,8 +331,8 @@ async function notifySettings() {
   const result = await Notification.requestPermission()
   notice(
     result === 'granted'
-      ? 'System reminders are enabled while Switchboard is open.'
-      : 'In-app reminders remain available while Switchboard is open.'
+      ? 'System reminders are enabled while Dretva is open.'
+      : 'In-app reminders remain available while Dretva is open.'
   )
 }
 function checkReminders() {
@@ -359,7 +359,7 @@ function checkReminders() {
   )
   if ('Notification' in window && Notification.permission === 'granted')
     try {
-      new Notification('Switchboard reminder', {
+      new Notification('Dretva reminder', {
         body: 'Open your action desk to review your commitments.',
         tag: 'switchboard-due'
       })

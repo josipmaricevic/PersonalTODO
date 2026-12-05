@@ -1,8 +1,8 @@
-# Switchboard
+# Dretva
 
-A private, desktop-first personal assistant with six tabs, a shared action queue and a responsive phone layout. The app opens to the work that needs attention across your areas. Switch the queue between your desk, errands and calls without losing sight of a bill or promise.
+Dretva is a private, desktop-first personal assistant with six tabs, a shared action queue and a responsive phone layout. The app opens to the work that needs attention across your areas. Switch the queue between your desk, errands and calls without losing sight of a bill or promise.
 
-![Switchboard action desk showing fictional demo records](docs/screenshots/action-desk.png)
+![Dretva action desk showing fictional demo records](docs/screenshots/action-desk.png)
 
 ## Run locally
 
@@ -30,7 +30,7 @@ To explore the app with fictional examples, run `npm run demo` and open [the sep
 
 The header contains a playable science display. Open **Binary stars** to see a two-body orbit with equal-time markers, or switch to the [**Lorenz attractor**](docs/screenshots/lorenz.png) to watch a trajectory evolve from the convection equations. The animation respects reduced motion and pauses when it is offscreen. [Watch both simulations](docs/screenshots/science-instrument.gif).
 
-Switchboard uses the Europe/Zagreb calendar for deadlines and reports. Data is saved on the server. An expected revision protects against silent overwrites between devices. The briefing is generated locally from recorded commitments. No AI key, external analytics or banking access is needed.
+Dretva uses the Europe/Zagreb calendar for deadlines and reports. Data is saved on the server. An expected revision protects against silent overwrites between devices. The briefing is generated locally from recorded commitments. No AI key, external analytics or banking access is needed.
 
 ## Track lab reports
 
@@ -42,7 +42,7 @@ Open **Health → Add report** and enter the laboratory and date printed on the 
 
 ## Deploy on Vercel
 
-Use the repository root, Node.js 24 and the committed Vercel configuration. The site serves `dist/`; the private API functions live in `api/`. The hosted workspace uses Neon Postgres. Set **DATABASE_URL**, **SWITCHBOARD_OWNER_EMAIL** and **SWITCHBOARD_PASSWORD** in the project environment before opening the app. Missing settings leave private data inaccessible. See [the deployment and recovery guide](docs/deployment.md) for the setup, verification steps and backup options.
+Use the repository root, Node.js 24 and the committed Vercel configuration. The site serves `dist/` and the private API functions live in `api/`. The hosted workspace uses Neon Postgres. Set **DATABASE_URL**, **SWITCHBOARD_OWNER_EMAIL** and **SWITCHBOARD_PASSWORD** in the project environment before opening the app. Existing deployments keep the same environment variables after the rename. Missing settings leave private data inaccessible. See [the deployment and recovery guide](docs/deployment.md) for the setup, verification steps and backup options.
 
 ## Verification
 

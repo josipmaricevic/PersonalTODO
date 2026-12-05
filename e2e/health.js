@@ -46,6 +46,7 @@ export async function checkHealth(page, base) {
   }
   const reader = await openViewer()
   await reader.locator('[data-reader-ready="pdf"]').waitFor()
+  assert.equal(await reader.title(), 'Original report · Dretva')
   await reader.locator('#text-toggle').click()
   assert.match(await reader.locator('#page-text').innerText(), /Synthetic laboratory report/i)
   const selection = await reader.locator('#page-text').evaluate((el) => {

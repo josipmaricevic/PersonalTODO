@@ -1,6 +1,8 @@
-# Baseline handoff
+# Dretva handoff
 
 The accepted design is a desktop-first science-fiction assistant, with a fully usable phone layout. Use the implemented shell and the fictional demo as the design reference. The repository excludes personal planning notes, real workspace configuration and databases.
+
+The product name is **Dretva**. Keep the existing database table names, session cookies, browser storage keys and planner backup format when changing display copy. Older deployments, open tabs and exported backups still use those identifiers.
 
 ## Where to work
 

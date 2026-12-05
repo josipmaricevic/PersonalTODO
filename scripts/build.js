@@ -9,4 +9,4 @@ for (const [pathname, source] of pdfAssets) {
   await mkdir(new URL('./', target), { recursive: true })
   await cp(source, target)
 }
-console.log('Built Switchboard static assets in dist/.')
+console.log('Built Dretva static assets in dist/.')

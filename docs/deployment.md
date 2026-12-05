@@ -1,14 +1,16 @@
-# Deploy Switchboard on Vercel
+# Deploy Dretva on Vercel
+
+Dretva is the app in the existing `PersonalTODO` repository. If you already deployed it as Switchboard, deploy the updated `main` branch to the same Vercel project. Keep its domain, database and `SWITCHBOARD_*` environment variables. No data migration or secret rotation is needed for the rename.
 
 ## First production deployment
 
-1. **Prepare the database.** Create a dedicated Neon Postgres project and copy its connection string, including the TLS settings. You can use [Neon on the Vercel Marketplace](https://vercel.com/marketplace/neon) or an existing Neon account. Do not reuse the development database. The database role must be able to create the app tables. The app creates them automatically.
-2. **Import the repository.** Open [Vercel’s New Project screen](https://vercel.com/new), choose the GitHub repository and select the production branch `main`. Use the repository root, the **Other** framework preset, and **Node.js 24.x**. The committed `vercel.json` sets the build to `npm run build` and the output to `dist`. The `api/` directory supplies the Node functions.
-3. **Configure the owner before deploying.** Under **Environment Variables**, add the three server-side values below to **Production**. Do not prefix any with `PUBLIC_` or `NEXT_PUBLIC_`. No signup, invitations, email delivery or OAuth provider is needed. The configured mailbox and password are the sole app credentials.
+1. **Create a dedicated database.** From your Vercel team dashboard, open **Integrations → Browse Marketplace → [Neon](https://vercel.com/marketplace/neon) → Install**. Choose **Create New Neon Account** for the Vercel-managed integration and select your team. Choose a region near your Vercel functions, switch off optional Auth and Realtime, and review the plan. Dretva handles owner sign-in itself. Name the resource `dretva-prod` and click **Create**. If Neon is already installed, you can also use **Integrations → Neon → Manage → More Products → Install**. [Neon’s installation walkthrough](https://neon.com/docs/guides/vercel-managed-integration).
+2. **Connect the app.** At **Connect a Project**, choose the Vercel project for this repository. Select **Production** only, deselect **Preview**, and leave **Custom Prefix** blank. Connecting the resource supplies `DATABASE_URL`. If the app has not been imported yet, click **Skip**, then [import the repository](https://vercel.com/new) using `main`, the repository root, the **Other** preset and **Node.js 24.x**. Return to **Storage → dretva-prod → Connect to Project**. The committed `vercel.json` sets the build command and output directory. Database tables are created automatically.
+3. **Configure the owner before deploying.** Under **Settings → Environment Variables**, confirm the database variable and set the two owner credentials for **Production**. Do not prefix any with `PUBLIC_` or `NEXT_PUBLIC_`. No signup, invitations, email delivery or OAuth provider is needed. The configured mailbox and password are the sole app credentials.
 
    | Variable | Production value |
    | --- | --- |
-   | `DATABASE_URL` | The dedicated Neon connection string. Check the name if the integration added a prefixed variable. |
+   | `DATABASE_URL` | The connection string supplied by the Neon integration. If connecting a separately managed Neon project, set its connection string here yourself. |
    | `SWITCHBOARD_OWNER_EMAIL` | The single intended owner’s email address. A domain or a list of addresses is rejected. |
    | `SWITCHBOARD_PASSWORD` | A new, long, randomly generated password saved in your password manager. |
 

@@ -33,13 +33,13 @@ const initial = () => {
 const store = new Store(file, demo ? demoWorkspace : initial),
   server = createApp({ store, origin: origin || undefined, password, ownerEmail, demo })
 server.on('error', (e) => {
-  console.error('Could not start Switchboard:', e.message)
+  console.error('Could not start Dretva:', e.message)
   store.close()
   process.exitCode = 1
 })
 server.listen(port, host, () =>
   console.log(
-    'Switchboard ' +
+    'Dretva ' +
       (demo ? 'demo' : 'personal workspace') +
       ' ready at ' +
       (origin || 'http://' + (host === '::1' ? '[::1]' : host) + ':' + server.address().port)

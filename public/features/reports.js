@@ -282,7 +282,7 @@ export function createReports(app) {
     const url = URL.createObjectURL(file)
     const a = document.createElement('a')
     a.href = url
-    a.download = `switchboard-${c.period.type}-${c.period.start}.txt`
+    a.download = `dretva-${c.period.type}-${c.period.start}.txt`
     a.click()
     setTimeout(() => URL.revokeObjectURL(url), 30000)
   }
