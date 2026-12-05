@@ -27,7 +27,7 @@ To explore the app with fictional examples, run `npm run demo` and open [the sep
 | Net worth | Create dated snapshots of personal-share assets and liabilities. Historical balances stay independent of recorded bill payments. Figures are hidden on entry. |
 | Reports | Review weeks, months or years, inspect the underlying activity, record reflections and save a dated snapshot. Reopen, refresh, copy or download a saved report. |
 
-The header contains a playable science display. Open **Binary stars** to see a two-body orbit with equal-time markers, or switch to the [**Lorenz attractor**](docs/screenshots/lorenz.png) to watch a trajectory evolve from the convection equations. The animation respects reduced motion and pauses when it is offscreen.
+The header contains a playable science display. Open **Binary stars** to see a two-body orbit with equal-time markers, or switch to the [**Lorenz attractor**](docs/screenshots/lorenz.png) to watch a trajectory evolve from the convection equations. The animation respects reduced motion and pauses when it is offscreen. [Watch both simulations](docs/screenshots/science-instrument.gif).
 
 Switchboard uses the Europe/Zagreb calendar for deadlines and reports. Data is saved on the server. An expected revision protects against silent overwrites between devices. The briefing is generated locally from recorded commitments. No AI key, external analytics or banking access is needed.
 
