@@ -1,0 +1,612 @@
+import { fmt, validDate } from '../lib/dates.js'
+
+const monthOf = (date) => date.slice(0, 7)
+const validMonth = (v) =>
+  typeof v === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(v) && validDate(v + '-01')
+const pad = (n) => String(n).padStart(2, '0')
+const indexOfMonth = (m) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7)) - 1
+const atMonth = (i) => String(Math.floor(i / 12)).padStart(4, '0') + '-' + pad((i % 12) + 1)
+const fullDate = (date) => fmt(date, { day: 'numeric', month: 'short', year: 'numeric' })
+const monthLabel = (month) => fmt(month + '-01', { month: 'long', year: 'numeric' })
+const eligible = (bill, month) => bill.startMonth <= month && (!bill.endMonth || bill.endMonth >= month)
+const order = (a, b) =>
+  a.due.localeCompare(b.due) || a.title.localeCompare(b.title) || a.billId.localeCompare(b.billId)
+const sum = (rows) => rows.reduce((total, row) => total + row.cents, 0)
+
+function occurrence(bill, month) {
+  const end = new Date(month + '-01T12:00:00Z')
+  end.setUTCMonth(end.getUTCMonth() + 1, 0)
+  return {
+    billId: bill.id,
+    title: bill.title,
+    area: bill.area,
+    cents: bill.cents,
+    month,
+    due: month + '-' + pad(Math.min(bill.day, end.getUTCDate()))
+  }
+}
+
+export function openOccurrences(data, asOf) {
+  if (!validDate(asOf)) return []
+  const through = indexOfMonth(monthOf(asOf))
+  const paid = new Set(data.payments.map((p) => p.billId + '|' + p.month)),
+    rows = []
+  for (const bill of data.bills) {
+    const last = bill.endMonth ? Math.min(through, indexOfMonth(bill.endMonth)) : through
+    for (let i = indexOfMonth(bill.startMonth); i <= last; i++) {
+      const month = atMonth(i)
+      if (!paid.has(bill.id + '|' + month)) rows.push(occurrence(bill, month))
+    }
+  }
+  return rows.sort(order)
+}
+
+export function recordPayment(draft, entry, date) {
+  if (!entry || !validDate(date) || !validMonth(entry.month)) return false
+  if (draft.payments.some((p) => p.billId === entry.billId && p.month === entry.month)) return false
+  const bill = draft.bills.find((b) => b.id === entry.billId)
+  if (!bill || !eligible(bill, entry.month)) return false
+  draft.payments.push({
+    id: crypto.randomUUID(),
+    billId: bill.id,
+    month: entry.month,
+    paidAt: date,
+    cents: bill.cents
+  })
+  return true
+}
+
+function monthlyRows(data, month) {
+  const paid = new Map(data.payments.filter((p) => p.month === month).map((p) => [p.billId, p]))
+  return data.bills
+    .filter((b) => eligible(b, month) || paid.has(b.id))
+    .map((b) => {
+      const row = occurrence(b, month),
+        payment = paid.get(b.id)
+      return payment ? { ...row, cents: payment.cents, paidAt: payment.paidAt } : row
+    })
+    .sort(order)
+}
+
+function nextUnpaid(data, afterMonth) {
+  const paid = new Set(data.payments.map((p) => p.billId + '|' + p.month)),
+    candidates = []
+  for (const b of data.bills) {
+    let i = Math.max(indexOfMonth(b.startMonth), indexOfMonth(afterMonth) + 1)
+    const last = b.endMonth ? indexOfMonth(b.endMonth) : 119999
+    while (i <= last && paid.has(b.id + '|' + atMonth(i))) i++
+    if (i <= last) candidates.push(occurrence(b, atMonth(i)))
+  }
+  return candidates.sort(order)[0]
+}
+
+function toCents(value) {
+  const match = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(String(value).trim())
+  if (!match) return NaN
+  const cents = Number(match[1]) * 100 + Number((match[2] || '').padEnd(2, '0'))
+  return Number.isSafeInteger(cents) ? cents : NaN
+}
+
+export function createFinance(app) {
+  const { esc, icon } = app
+  const money = (cents) => esc(app.eur(cents / 100))
+  const dateNow = () => app.today()
+  let month = '',
+    filter = 'all',
+    paymentDate = '',
+    managing = false,
+    billDraft = null,
+    snapshotDraft = null
+  let snapshotId = '',
+    revealed = false,
+    error = '',
+    busy = false
+  const currentMonth = () => month || monthOf(dateNow())
+  const orderedSnapshots = () =>
+    [...app.data.snapshots].reverse().sort((a, b) => b.date.localeCompare(a.date))
+  const selected = () => app.data.snapshots.find((s) => s.id === snapshotId) || orderedSnapshots()[0]
+  const button = (action, label, cls = 'sd-rowact', attrs = '') =>
+    `<button type="button" class="${cls}" data-do="fin-${action}" ${attrs}>${label}</button>`
+  const empty = (message) => `<p class="sd-empty">${message}</p>`
+  const field = (label, key, value, type = 'text', extra = '', id = '') =>
+    `<label class="sd-field">${label}<input type="${type}" data-do="fin-field" data-field="${key}"${id ? ' data-id="' + esc(id) + '"' : ''} value="${esc(value)}" ${extra}></label>`
+  const options = (entries, value) =>
+    entries
+      .map(
+        ([key, label]) =>
+          `<option value="${esc(key)}"${key === value ? ' selected' : ''}>${esc(label)}</option>`
+      )
+      .join('')
+  const ids = (id) => 'data-id="' + esc(id) + '"'
+  const formError = () => `<div class="sd-err" role="alert">${esc(error)}</div>`
+  const buttons = (save, label) =>
+    `<div class="fin-form-footer">${button('cancel', 'Cancel')}${button(save, label, 'sd-primary', busy ? 'disabled' : '')}</div>`
+  const activeBills = () => app.data.bills
+
+  function billRow(row) {
+    const id = ids(row.billId) + ' data-month="' + esc(row.month) + '"'
+    const status = row.paidAt
+      ? 'Paid'
+      : row.due < dateNow()
+        ? 'Overdue'
+        : row.due === dateNow()
+          ? 'Due today'
+          : 'Scheduled'
+    const detail = row.paidAt
+      ? 'Paid ' + fullDate(row.paidAt)
+      : row.month !== currentMonth()
+        ? 'Due ' + fullDate(row.due)
+        : 'Monthly'
+    return `<div class="sf-billrow"><time datetime="${esc(row.due)}"><strong>${row.due.slice(-2)}</strong>${esc(fmt(row.due, { month: 'short' }).toUpperCase())}</time><div><strong class="sd-row-title">${esc(row.title)}</strong><span class="sd-sub">${esc(row.area)} · ${esc(detail)}</span></div><span class="sf-bstatus ${row.paidAt ? 'paid' : status === 'Overdue' ? 'fin-overdue' : status === 'Due today' ? 'due' : ''}">${status}</span><b>${money(row.cents)}</b>${button(row.paidAt ? 'reopen' : 'pay', row.paidAt ? 'Reopen' : 'Mark paid', 'sd-rowact', id + ' aria-label="' + esc((row.paidAt ? 'Reopen ' : 'Mark paid ') + row.title + ' for ' + monthLabel(row.month)) + '"')}</div>`
+  }
+
+  function billsView() {
+    const picked = currentMonth(),
+      rows = monthlyRows(app.data, picked),
+      open = rows.filter((r) => !r.paidAt),
+      paid = rows.filter((r) => r.paidAt)
+    const show = filter === 'all' ? rows : filter === 'open' ? open : paid
+    const earlier =
+      picked === monthOf(dateNow())
+        ? openOccurrences(app.data, dateNow()).filter((r) => r.month < picked)
+        : []
+    const next = earlier[0] || open[0] || nextUnpaid(app.data, picked)
+    const nextDesc = next
+      ? `${next.due < dateNow() ? 'Was due' : 'Due'} ${fullDate(next.due)}`
+      : 'Add a recurring bill to set your next deadline.'
+    const filters = [
+      ['all', 'All', rows],
+      ['open', 'Unpaid', open],
+      ['paid', 'Paid', paid]
+    ]
+      .map(([key, title, group]) =>
+        button(
+          'filter',
+          `${title} <small>${group.length}</small>`,
+          '',
+          'data-key="' + key + '" aria-pressed="' + (filter === key) + '"'
+        )
+      )
+      .join('')
+    const changeMonth =
+      button('prev', icon('chevron-left'), 'sd-iconbtn', 'aria-label="Previous month"') +
+      `<label class="fin-picker"><span>Register month</span><input type="month" data-do="fin-month" value="${esc(picked)}"></label>` +
+      button('next', icon('chevron-right'), 'sd-iconbtn', 'aria-label="Next month"')
+    return `<div class="sf-fin-grid"><div class="fin-column"><section class="sd-panel sf-register"><div class="sd-sectionhead"><h2>Payment register</h2><span class="sd-aside-note">${esc(monthLabel(picked))}</span></div><div class="fin-toolbar"><div class="fin-page">${changeMonth}</div>${button('bill-new', icon('plus') + 'Add bill')}</div>${earlier.length ? `<div class="fin-arrears"><h3>Overdue from earlier months</h3><span>${earlier.length} unpaid · ${money(sum(earlier))}</span></div><div class="sf-bills">${earlier.map(billRow).join('')}</div>` : ''}<div class="sf-filter" role="group" aria-label="Filter this month’s payments">${filters}</div><div class="sf-bills">${show.length ? show.map(billRow).join('') : empty(filter === 'all' ? 'No bills scheduled for this month. Add a recurring bill to set its first due date.' : filter === 'paid' ? 'No payments recorded for this month.' : 'No unpaid bills for this month.')}</div><div class="fin-paydate"><label class="fin-picker"><span>Payment date</span><input type="date" data-do="fin-paid-date" value="${esc(paymentDate || dateNow())}" max="${dateNow()}"></label><small>Used when you mark a bill paid.</small></div><p class="sf-footnote">Recording a payment updates this register. No money is transferred.</p></section>${billDraft ? billEditor() : ''}${scheduleView()}</div><aside class="sf-fin-aside"><h2>${esc(fmt(picked + '-01', { month: 'long' }))} balance</h2><div class="sf-big">${money(sum(open))}</div><p class="sd-sub">Still to pay this month</p><div class="sf-bill-track" aria-hidden="true">${rows.map((r) => `<i class="${r.paidAt ? 'settled' : ''}" style="flex:${r.cents}"></i>`).join('')}</div><div class="sd-finrow"><span>Monthly total</span><strong>${money(sum(rows))}</strong></div><div class="sd-finrow"><span>Recorded paid</span><strong>${money(sum(paid))}</strong></div>${earlier.length ? `<div class="sd-finrow"><span>Earlier unpaid</span><strong>${money(sum(earlier))}</strong></div>` : ''}<div class="sf-aside-rule"></div><h2>Next payment</h2><p class="sf-next">${esc(next?.title || 'No upcoming bills')}</p><p class="sd-sub">${next ? money(next.cents) + ' · ' : ''}${esc(nextDesc)}</p></aside></div>`
+  }
+
+  function scheduleView() {
+    return `<section class="sd-panel sf-register"><div class="sd-sectionhead"><h2>Recurring bills</h2>${button('manage', managing ? 'Close list' : 'Manage (' + activeBills().length + ')', 'sd-link', 'aria-expanded="' + managing + '"')}</div>${
+      managing
+        ? `<div class="sf-bills">${
+            activeBills()
+              .map(
+                (b) =>
+                  `<div class="fin-schedule"><div><strong class="sd-row-title">${esc(b.title)}</strong><span class="sd-sub">${esc(b.area)} · Day ${b.day} · ${esc(monthLabel(b.startMonth))}${b.endMonth ? ' through ' + esc(monthLabel(b.endMonth)) : ' onward'}</span></div><b>${money(b.cents)}</b>${button('bill-edit', 'Edit', 'sd-rowact', ids(b.id) + ' aria-label="Edit ' + esc(b.title) + '"')}</div>`
+              )
+              .join('') || empty('No recurring bills yet.')
+          }</div>`
+        : ''
+    }</section>`
+  }
+
+  function billEditor() {
+    const d = billDraft,
+      removable = d.edit && !app.data.payments.some((p) => p.billId === d.id)
+    const remove = removable
+      ? `<div class="fin-tools">${d.confirmRemove ? 'Remove this schedule and its unpaid occurrences? ' + button('bill-remove-confirm', 'Confirm removal', 'sd-rowact') + ' ' + button('bill-remove-cancel', 'Keep schedule', 'sd-link') : button('bill-remove', 'Remove schedule', 'sd-link')}</div>`
+      : ''
+    return `<section class="sd-panel sf-register fin-editor" id="fin-editor"><div class="sd-sectionhead"><h2>${d.edit ? 'Edit recurring bill' : 'New recurring bill'}</h2></div><div class="fin-fields">${field('Bill name', 'title', d.title, 'text', 'maxlength="120" required autofocus')}${field('Amount (EUR)', 'euros', d.euros, 'text', 'inputmode="decimal" placeholder="0.00" required')}<label class="sd-field">Area<select data-do="fin-field" data-field="area">${options(
+      app.areas.map((a) => [a, a]),
+      d.area
+    )}</select></label>${field('Due day each month', 'day', d.day, 'number', 'min="1" max="31" step="1" required')}${field('First month', 'startMonth', d.startMonth, 'month', 'required')}${field('Last month (optional)', 'endMonth', d.endMonth, 'month')}</div><p class="fin-help">Shorter months use their last day. Set a last month to stop recurrence. Changes apply to unpaid bills. Recorded payment amounts are kept.</p>${remove}${formError()}${buttons('bill-save', 'Save bill')}</section>`
+  }
+
+  function snapshotOptions(snaps) {
+    const count = new Map()
+    for (const s of snaps) count.set(s.date, (count.get(s.date) || 0) + 1)
+    const positions = new Map(count)
+    return snaps.map((s) => {
+      const serial = positions.get(s.date)
+      positions.set(s.date, serial - 1)
+      return [s.id, fullDate(s.date) + (count.get(s.date) > 1 ? ' · ' + serial : '')]
+    })
+  }
+  function worthView() {
+    const s = selected(),
+      holdings = s?.holdings || [],
+      snaps = orderedSnapshots(),
+      assets = holdings.filter((h) => h.kind === 'asset'),
+      debts = holdings.filter((h) => h.kind === 'liability')
+    const oldest = [...holdings].sort((a, b) => a.valuedAt.localeCompare(b.valuedAt))[0]
+    const balance = (cents) =>
+      revealed ? money(cents) : '<span aria-label="Balance hidden">••••</span>'
+    const colors = ['#8fe7df', '#a49ad6', '#8cbee0', '#ecd29b', '#e2a99e']
+    const bars = assets.filter((a) => a.cents > 0)
+    return `<div class="sf-fin-grid"><div class="fin-column"><section class="sd-panel sf-register"><div class="sd-sectionhead"><h2>Personal holdings</h2><span class="sd-aside-note">${s ? esc(fullDate(s.date)) : 'No snapshot'}</span></div><div class="fin-toolbar">${snaps.length ? `<label class="fin-picker"><span>Snapshot</span><select data-do="fin-snapshot">${options(snapshotOptions(snaps), s.id)}</select></label>` : '<span class="sd-aside-note">Manual valuations</span>'}${button('snapshot-new', icon('plus') + 'New snapshot')}</div><div class="sf-holdings">${holdings.map((h, i) => `<div class="sf-holdrow"><span class="sd-areadot" style="--dot:${h.kind === 'liability' ? '#ffab99' : colors[i % colors.length]}"></span><div><strong class="sd-row-title">${esc(h.title)}</strong><span class="sd-sub">${h.kind === 'asset' ? 'Asset' : 'Liability'} · Personal share</span></div><time datetime="${esc(h.valuedAt)}">${esc(fullDate(h.valuedAt))}</time><b>${balance(h.cents * (h.kind === 'liability' ? -1 : 1))}</b></div>`).join('') || empty(s ? 'This snapshot has no holdings. Edit figures to add an asset or liability.' : 'Create a dated snapshot to list the assets you own and the debts you owe.')}</div>${s ? `<div class="fin-tools">${button('snapshot-edit', 'Edit figures', 'sd-rowact', ids(s.id))}${button('snapshot-copy', 'Copy to new snapshot', 'sd-rowact', ids(s.id))}</div>` : ''}<p class="sf-footnote">Enter only your personal share of jointly owned assets, company interests and liabilities.</p></section>${snapshotDraft ? snapshotEditor() : ''}</div><aside class="sf-fin-aside"><div class="sf-minihead"><h2>Personal net worth</h2>${s ? button('reveal', icon(revealed ? 'eye-off' : 'eye') + (revealed ? 'Hide' : 'Reveal'), 'sd-link', 'aria-pressed="' + revealed + '"') : ''}</div><div class="sf-big">${s ? balance(sum(assets) - sum(debts)) : '—'}</div><p class="sd-sub">Assets less liabilities · EUR</p><div class="sf-aside-rule"></div><div class="sd-finrow"><span>Total assets</span><strong>${s ? balance(sum(assets)) : '—'}</strong></div><div class="sd-finrow"><span>Liabilities</span><strong>${s ? balance(sum(debts)) : '—'}</strong></div>${s && revealed && bars.length ? `<div class="sf-allocation" aria-label="Assets by share">${bars.map((a, i) => `<i style="flex:${a.cents};background:${colors[i % colors.length]}"></i>`).join('')}</div>` : ''}${s && !revealed ? '<p class="sf-footnote">Balances and allocation stay hidden until you reveal them.</p>' : ''}<div class="sf-aside-rule"></div><h2>Oldest valuation</h2><p class="sf-next">${esc(oldest?.title || 'No valuations yet')}</p><p class="sd-sub">${oldest ? 'Last valued ' + esc(fullDate(oldest.valuedAt)) + '.' : 'Each holding keeps its own valuation date.'}</p></aside></div>`
+  }
+
+  function snapshotEditor() {
+    const d = snapshotDraft
+    return `<section class="sd-panel sf-register fin-editor" id="fin-editor"><div class="sd-sectionhead"><h2>${d.edit ? 'Edit snapshot' : 'New snapshot'}</h2></div><div class="fin-fields">${field('Snapshot date', 'date', d.date, 'date', 'max="' + dateNow() + '" required autofocus')}</div><p class="fin-help">Use positive amounts for your personal share. Liabilities are subtracted automatically.</p>${d.holdings
+      .map(
+        (h, i) =>
+          `<fieldset class="fin-holding"><legend>Holding ${i + 1}</legend><div class="fin-fields">${field('Holding name', 'title', h.title, 'text', 'maxlength="120" required', h.id)}<label class="sd-field">Kind<select data-do="fin-field" data-field="kind" data-id="${esc(h.id)}">${options(
+            [
+              ['asset', 'Asset'],
+              ['liability', 'Liability']
+            ],
+            h.kind
+          )}</select></label>${field('Personal share (EUR)', 'euros', h.euros, 'text', 'inputmode="decimal" required placeholder="0.00"', h.id)}${field('Valuation date', 'valuedAt', h.valuedAt, 'date', 'required max="' + esc(d.date) + '"', h.id)}</div>${button('holding-remove', 'Remove holding', 'sd-link', ids(h.id))}</fieldset>`
+      )
+      .join(
+        ''
+      )}<div class="fin-tools">${button('holding-add', icon('plus') + 'Add holding')}</div>${formError()}${buttons('snapshot-save', 'Save snapshot')}</section>`
+  }
+
+  function drawEditor() {
+    error = ''
+    app.render()
+    if (typeof document !== 'undefined') document.querySelector('#fin-editor input')?.focus()
+  }
+
+  function beginBill(bill) {
+    billDraft = bill
+      ? {
+          id: bill.id,
+          edit: true,
+          original: JSON.stringify(bill),
+          title: bill.title,
+          area: bill.area,
+          euros: (bill.cents / 100).toFixed(2),
+          day: String(bill.day),
+          startMonth: bill.startMonth,
+          endMonth: bill.endMonth || ''
+        }
+      : {
+          id: app.id(),
+          edit: false,
+          title: '',
+          area: app.areas.includes(app.area) ? app.area : 'Unsorted',
+          euros: '',
+          day: String(Number(dateNow().slice(-2))),
+          startMonth: currentMonth(),
+          endMonth: ''
+        }
+    drawEditor()
+  }
+  const newHolding = (date) => ({ id: app.id(), title: '', kind: 'asset', euros: '', valuedAt: date })
+  function beginSnapshot(source, edit) {
+    const date = edit ? source.date : dateNow()
+    snapshotDraft = {
+      id: edit ? source.id : app.id(),
+      date,
+      edit,
+      original: edit ? JSON.stringify(source) : '',
+      holdings: source
+        ? source.holdings.map((h) => ({
+            id: h.id,
+            title: h.title,
+            kind: h.kind,
+            euros: (h.cents / 100).toFixed(2),
+            valuedAt: h.valuedAt
+          }))
+        : [newHolding(date)]
+    }
+    drawEditor()
+  }
+
+  function invalid(message) {
+    error = message
+    app.render()
+    if (typeof document !== 'undefined')
+      document.querySelector('#fin-editor [role="alert"]')?.scrollIntoView?.({ block: 'nearest' })
+    return true
+  }
+  async function persist(callback, after, message) {
+    if (busy) return true
+    busy = true
+    let saved = false
+    try {
+      saved = await app.mutate(callback)
+      if (saved) after()
+    } finally {
+      busy = false
+      app.render()
+    }
+    if (saved) app.notice(message)
+    return true
+  }
+
+  async function saveBill() {
+    const d = billDraft
+    if (!d) return false
+    const title = d.title.trim(),
+      cents = toCents(d.euros),
+      day = Number(d.day)
+    if (!title || title.length > 120) return invalid('Enter a bill name of up to 120 characters.')
+    if (!(cents > 0)) return invalid('Enter a positive amount in euros, with up to two decimal places.')
+    if (!app.areas.includes(d.area)) return invalid('Choose an area for this bill.')
+    if (!Number.isInteger(day) || day < 1 || day > 31) return invalid('Choose a due day from 1 to 31.')
+    if (
+      !validMonth(d.startMonth) ||
+      (d.endMonth && (!validMonth(d.endMonth) || d.endMonth < d.startMonth))
+    )
+      return invalid(
+        'Choose a first month and a last month on or after it, or leave the last month empty.'
+      )
+    const entry = {
+      id: d.id,
+      title,
+      area: d.area,
+      cents,
+      day,
+      startMonth: d.startMonth,
+      endMonth: d.endMonth
+    }
+    if (d.edit && d.original !== JSON.stringify(app.data.bills.find((b) => b.id === d.id)))
+      return invalid(
+        'This bill changed while you were editing. Cancel and reopen it to see the latest schedule.'
+      )
+    if (app.data.payments.some((p) => p.billId === d.id && !eligible(entry, p.month)))
+      return invalid('Keep the months with recorded payments inside the schedule.')
+    return persist(
+      (draft) => {
+        if (d.edit) draft.bills[draft.bills.findIndex((b) => b.id === entry.id)] = entry
+        else draft.bills.push(entry)
+      },
+      () => {
+        billDraft = null
+        error = ''
+      },
+      'Recurring bill saved.'
+    )
+  }
+
+  async function saveSnapshot() {
+    const d = snapshotDraft
+    if (!d) return false
+    if (!validDate(d.date) || d.date > dateNow())
+      return invalid('Choose a snapshot date on or before today.')
+    if (d.edit && d.original !== JSON.stringify(app.data.snapshots.find((s) => s.id === d.id)))
+      return invalid(
+        'This snapshot changed while you were editing. Cancel and reopen it to see the latest figures.'
+      )
+    const holdings = []
+    for (const [i, h] of d.holdings.entries()) {
+      const title = h.title.trim(),
+        cents = toCents(h.euros),
+        which = 'Holding ' + (i + 1)
+      if (!title || title.length > 120) return invalid(which + ' needs a name of up to 120 characters.')
+      if (!['asset', 'liability'].includes(h.kind))
+        return invalid(which + ' must be an asset or a liability.')
+      if (!Number.isSafeInteger(cents))
+        return invalid(which + ' needs a nonnegative amount in euros, with up to two decimal places.')
+      if (!validDate(h.valuedAt) || h.valuedAt > d.date)
+        return invalid(which + ' needs a valuation date on or before the snapshot date.')
+      holdings.push({ id: h.id, title, kind: h.kind, cents, valuedAt: h.valuedAt })
+    }
+    const entry = { id: d.id, date: d.date, holdings }
+    return persist(
+      (draft) => {
+        if (d.edit) draft.snapshots[draft.snapshots.findIndex((s) => s.id === entry.id)] = entry
+        else draft.snapshots.push(entry)
+      },
+      () => {
+        snapshotId = entry.id
+        snapshotDraft = null
+        revealed = false
+        error = ''
+      },
+      'Net worth snapshot saved.'
+    )
+  }
+
+  async function click(target) {
+    const { do: action, id, month: period, key } = target.dataset
+    if (busy && action?.startsWith('fin-')) return true
+    switch (action) {
+      case 'fin-bill-new':
+        beginBill()
+        return true
+      case 'fin-bill-edit': {
+        const b = app.data.bills.find((b) => b.id === id)
+        if (b) beginBill(b)
+        return true
+      }
+      case 'fin-bill-save':
+        return saveBill()
+      case 'fin-bill-remove':
+      case 'fin-bill-remove-cancel':
+      case 'fin-bill-remove-confirm': {
+        const d = billDraft
+        if (!d?.edit || app.data.payments.some((p) => p.billId === d.id)) return true
+        if (d.original !== JSON.stringify(app.data.bills.find((b) => b.id === d.id)))
+          return invalid('The schedule changed. Reopen it before removing it.')
+        if (action === 'fin-bill-remove-confirm' && d.confirmRemove)
+          return persist(
+            (draft) => {
+              draft.bills = draft.bills.filter((b) => b.id !== d.id)
+              if (draft.billReminders)
+                draft.billReminders = draft.billReminders.filter((r) => r.billId !== d.id)
+            },
+            () => {
+              billDraft = null
+              error = ''
+            },
+            'Recurring bill removed.'
+          )
+        d.confirmRemove = action === 'fin-bill-remove'
+        break
+      }
+      case 'fin-manage':
+        managing = !managing
+        break
+      case 'fin-filter':
+        if (['all', 'open', 'paid'].includes(key)) filter = key
+        break
+      case 'fin-prev':
+      case 'fin-next': {
+        const newMonth = atMonth(indexOfMonth(currentMonth()) + (action === 'fin-prev' ? -1 : 1))
+        if (validMonth(newMonth)) month = newMonth
+        break
+      }
+      case 'fin-pay': {
+        const b = app.data.bills.find((b) => b.id === id)
+        if (!b || !validMonth(period) || !eligible(b, period)) return true
+        const date = paymentDate || dateNow()
+        if (!validDate(date) || date > dateNow()) {
+          app.notice('Choose a payment date on or before today.')
+          return true
+        }
+        return persist(
+          (d) => recordPayment(d, occurrence(b, period), date),
+          () => {},
+          'Payment recorded.'
+        )
+      }
+      case 'fin-reopen':
+        return persist(
+          (d) => {
+            d.payments = d.payments.filter((p) => !(p.billId === id && p.month === period))
+          },
+          () => {},
+          'Payment reopened.'
+        )
+      case 'fin-snapshot-new':
+        beginSnapshot(null, false)
+        return true
+      case 'fin-snapshot-edit':
+      case 'fin-snapshot-copy': {
+        const s = app.data.snapshots.find((s) => s.id === id)
+        if (s) beginSnapshot(s, action === 'fin-snapshot-edit')
+        return true
+      }
+      case 'fin-holding-add': {
+        if (snapshotDraft) snapshotDraft.holdings.push(newHolding(snapshotDraft.date))
+        break
+      }
+      case 'fin-holding-remove': {
+        if (snapshotDraft) snapshotDraft.holdings = snapshotDraft.holdings.filter((h) => h.id !== id)
+        break
+      }
+      case 'fin-snapshot-save':
+        return saveSnapshot()
+      case 'fin-reveal':
+        revealed = !revealed
+        if (!revealed) snapshotDraft = null
+        break
+      case 'fin-cancel':
+        billDraft = null
+        snapshotDraft = null
+        error = ''
+        break
+      default:
+        return false
+    }
+    app.render()
+    return true
+  }
+
+  function input(target) {
+    const { do: action, field, id } = target.dataset
+    if (action !== 'fin-field') return false
+    if (billDraft && ['title', 'area', 'euros', 'day', 'startMonth', 'endMonth'].includes(field))
+      billDraft[field] = target.value
+    if (snapshotDraft) {
+      if (!id && field === 'date') snapshotDraft.date = target.value
+      else if (['title', 'kind', 'euros', 'valuedAt'].includes(field)) {
+        const h = snapshotDraft.holdings.find((h) => h.id === id)
+        if (h) h[field] = target.value
+      }
+    }
+    return true
+  }
+  function change(target) {
+    switch (target.dataset.do) {
+      case 'fin-field':
+        return input(target)
+      case 'fin-month':
+        if (validMonth(target.value)) month = target.value
+        break
+      case 'fin-snapshot':
+        snapshotId = target.value
+        revealed = false
+        snapshotDraft = null
+        error = ''
+        break
+      case 'fin-paid-date':
+        if (validDate(target.value) && target.value <= dateNow()) paymentDate = target.value
+        else {
+          paymentDate = ''
+          app.notice('Use a payment date on or before today.')
+        }
+        break
+      default:
+        return false
+    }
+    app.render()
+    return true
+  }
+  function brief(view) {
+    let details = []
+    if (view === 'bills') {
+      const all = openOccurrences(app.data, dateNow()),
+        next = all[0],
+        late = all.filter((r) => r.due < dateNow()),
+        current = all.filter((r) => r.month === monthOf(dateNow()))
+      details = [
+        [
+          'Next payment',
+          next
+            ? next.title + ' is due ' + fullDate(next.due) + '.'
+            : 'No outstanding bills through this month.'
+        ],
+        [
+          'This month',
+          app.eur(sum(current) / 100) +
+            ' outstanding this month. ' +
+            late.length +
+            ' overdue ' +
+            (late.length === 1 ? 'payment' : 'payments') +
+            ' in total.'
+        ]
+      ]
+    } else if (view === 'worth') {
+      const s = selected(),
+        oldest = s && [...s.holdings].sort((a, b) => a.valuedAt.localeCompare(b.valuedAt))[0]
+      details = [
+        [
+          'Selected snapshot',
+          s
+            ? fullDate(s.date) + ' · ' + s.holdings.length + ' personal holdings.'
+            : 'Create a dated snapshot to track your personal share.'
+        ],
+        [
+          'Valuations',
+          oldest
+            ? oldest.title + ' has the oldest valuation, from ' + fullDate(oldest.valuedAt) + '.'
+            : 'Each asset and liability can have a separate valuation date.'
+        ]
+      ]
+    }
+    return details
+      .map(([label, line]) => `<div><strong>${esc(label)}</strong><span>${esc(line)}</span></div>`)
+      .join('')
+  }
+  function leave() {
+    billDraft = null
+    snapshotDraft = null
+    revealed = false
+    error = ''
+    paymentDate = ''
+  }
+  return {
+    render: (view) => (view === 'bills' ? billsView() : view === 'worth' ? worthView() : ''),
+    click,
+    change,
+    input,
+    brief,
+    leave
+  }
+}

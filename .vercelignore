@@ -1,0 +1,14 @@
+design
+docs
+tests
+e2e
+.data
+backups
+artifacts
+*.sqlite*
+.env*
+
+PRODUCT.md
+*.db
+*.db-wal
+*.db-shm

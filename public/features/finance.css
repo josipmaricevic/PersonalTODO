@@ -1,0 +1,151 @@
+#sb-desk .fin-column {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+}
+#sb-desk .fin-toolbar,
+#sb-desk .fin-tools,
+#sb-desk .fin-paydate,
+#sb-desk .fin-form-footer,
+#sb-desk .fin-arrears {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+#sb-desk .fin-toolbar {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--rule);
+  padding: 8px 14px;
+}
+#sb-desk .fin-page,
+#sb-desk .fin-picker {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+#sb-desk .fin-picker {
+  flex-wrap: wrap;
+  gap: 7px;
+  color: var(--soft);
+  font-size: 12px;
+}
+#sb-desk .fin-picker :is(input, select) {
+  min-height: 32px;
+  max-width: 100%;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: 4px 6px;
+  background: var(--base);
+  color: var(--ink);
+  font: 500 12px var(--mono);
+}
+#sb-desk .fin-tools,
+#sb-desk .fin-paydate {
+  margin: 8px 14px 12px;
+}
+#sb-desk .fin-paydate {
+  padding-top: 10px;
+  border-top: 1px solid var(--rule);
+}
+#sb-desk .fin-paydate small {
+  color: var(--soft);
+}
+#sb-desk .fin-arrears {
+  justify-content: space-between;
+  padding: 10px 15px;
+  background: #33262c;
+  color: var(--salmon);
+  font: 12px var(--mono);
+}
+#sb-desk .fin-arrears h3 {
+  font: 600 14px var(--sans);
+}
+#sb-desk .fin-overdue {
+  color: var(--salmon);
+}
+#sb-desk .fin-schedule {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content auto;
+  gap: 10px;
+  align-items: center;
+  padding: 11px 0;
+}
+#sb-desk .fin-schedule + .fin-schedule {
+  border-top: 1px solid var(--rule);
+}
+#sb-desk .fin-schedule b {
+  font: 13px var(--mono);
+}
+#sb-desk .fin-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+  padding: 13px 15px;
+}
+#sb-desk .fin-form-footer {
+  justify-content: flex-end;
+  margin: 12px 15px;
+}
+#sb-desk .fin-editor .sd-err,
+#sb-desk .fin-help {
+  margin-inline: 15px;
+}
+#sb-desk .fin-help {
+  color: var(--soft);
+  font-size: 12px;
+  margin-bottom: 10px;
+}
+#sb-desk .fin-holding {
+  min-width: 0;
+  margin: 6px 15px 12px;
+  padding: 3px 11px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+}
+#sb-desk .fin-holding legend {
+  padding: 0 6px;
+  color: var(--soft);
+  font: 12px var(--mono);
+}
+#sb-desk .fin-holding .fin-fields {
+  padding: 4px 0 7px;
+}
+@media (max-width: 680px) {
+  #sb-desk .fin-toolbar {
+    padding: 7px 9px;
+  }
+  #sb-desk .fin-page .fin-picker > span {
+    position: absolute;
+    height: 1px;
+    width: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  #sb-desk .fin-page {
+    gap: 0;
+  }
+  #sb-desk .fin-tools,
+  #sb-desk .fin-paydate {
+    margin-inline: 9px;
+  }
+  #sb-desk :is(.fin-picker input, .fin-picker select, .fin-fields input, .fin-fields select) {
+    font-size: 16px;
+    min-height: 40px;
+  }
+  #sb-desk :is(.fin-page, .fin-toolbar, .fin-tools, .fin-form-footer, .fin-schedule) button {
+    min-height: 40px;
+  }
+  #sb-desk .fin-holding {
+    margin-inline: 9px;
+  }
+  #sb-desk .fin-fields {
+    gap: 8px;
+    padding: 10px;
+  }
+}
+@media (max-width: 370px) {
+  #sb-desk .fin-editor .fin-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

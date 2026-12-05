@@ -1,0 +1,284 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createFinance, openOccurrences, recordPayment } from '../public/features/finance.js'
+
+const rent = {
+  id: 'rent',
+  title: 'Rent',
+  area: 'Family',
+  cents: 51055,
+  day: 31,
+  startMonth: '2023-12',
+  endMonth: '2024-02'
+}
+const water = {
+  id: 'water',
+  title: 'Water',
+  area: 'Property',
+  cents: 1254,
+  day: 1,
+  startMonth: '2024-01',
+  endMonth: ''
+}
+const april = {
+  id: 'april',
+  title: 'April snapshot',
+  date: '2024-04-30',
+  holdings: [
+    { id: 'asset', title: 'Company share', kind: 'asset', cents: 750050, valuedAt: '2024-03-15' },
+    { id: 'loan', title: 'Loan', kind: 'liability', cents: 120055, valuedAt: '2024-04-30' }
+  ]
+}
+const blank = () => ({ bills: [], payments: [], snapshots: [] })
+function desk(data = blank(), date = '2024-05-01') {
+  const app = {
+    data,
+    view: 'bills',
+    area: 'All',
+    areas: ['Family', 'Property', 'Unsorted'],
+    today: () => date,
+    id: () => crypto.randomUUID(),
+    esc: (s) =>
+      String(s)
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;'),
+    icon: () => '',
+    eur: (v) => '€' + v.toFixed(2),
+    render() {},
+    notice() {},
+    async mutate(fn) {
+      const next = structuredClone(app.data)
+      fn(next)
+      app.data = next
+      return true
+    }
+  }
+  const f = createFinance(app)
+  return {
+    app,
+    f,
+    button: (action, fields = {}) => f.click({ dataset: { do: 'fin-' + action, ...fields } }),
+    field: (field, value, id) => f.input({ dataset: { do: 'fin-field', field, id }, value }),
+    select: (action, value) => f.change({ dataset: { do: 'fin-' + action }, value })
+  }
+}
+
+test('carries unpaid months across the year, skips paid months, sorts by due date and clamps leap February', () => {
+  const data = {
+    ...blank(),
+    bills: [rent, water],
+    payments: [{ id: 'p', billId: 'rent', month: '2024-01', cents: 51055, paidAt: '2024-01-30' }]
+  }
+  const out = openOccurrences(data, '2024-03-01')
+  assert.deepEqual(
+    out.map((x) => [x.billId, x.due]),
+    [
+      ['rent', '2023-12-31'],
+      ['water', '2024-01-01'],
+      ['water', '2024-02-01'],
+      ['rent', '2024-02-29'],
+      ['water', '2024-03-01']
+    ]
+  )
+  assert.deepEqual(out[0], {
+    billId: 'rent',
+    title: 'Rent',
+    area: 'Family',
+    cents: 51055,
+    month: '2023-12',
+    due: '2023-12-31'
+  })
+})
+
+test('includes scheduled occurrences later this month, clamps ordinary February and excludes future months', () => {
+  const out = openOccurrences(
+    { ...blank(), bills: [{ ...rent, startMonth: '2025-02', endMonth: '' }] },
+    '2025-02-01'
+  )
+  assert.deepEqual(
+    out.map((x) => x.due),
+    ['2025-02-28']
+  )
+})
+
+test('payment freezes the amount, counts an occurrence once and leaves holdings untouched', () => {
+  const data = { ...blank(), bills: [{ ...rent }], snapshots: [structuredClone(april)] }
+  const [dec, jan] = openOccurrences(data, '2024-01-01')
+  recordPayment(data, dec, '2024-01-01')
+  data.bills[0].cents = 54000
+  recordPayment(data, dec, '2024-01-02')
+  assert.equal(data.payments.length, 1)
+  assert.deepEqual(data.payments[0], {
+    id: data.payments[0].id,
+    billId: 'rent',
+    month: '2023-12',
+    paidAt: '2024-01-01',
+    cents: 51055
+  })
+  assert.match(data.payments[0].id, /^[\da-f-]{36}$/i)
+  assert.deepEqual(openOccurrences(data, '2024-01-02'), [{ ...jan, cents: 54000 }])
+  assert.deepEqual(data.snapshots, [april])
+})
+
+test('register keeps prior unpaid bills visible and reopens only the selected payment', async () => {
+  const { app, f, button, select } = desk({ ...blank(), bills: [rent], payments: [] }, '2024-01-01')
+  assert.match(f.render('bills'), /Overdue/)
+  await button('pay', { id: 'rent', month: '2023-12' })
+  await button('pay', { id: 'rent', month: '2024-01' })
+  app.data.bills[0].cents = 55555
+  await select('month', '2023-12')
+  assert.match(f.render('bills'), /€510.55/)
+  await button('reopen', { id: 'rent', month: '2023-12' })
+  assert.deepEqual(
+    app.data.payments.map((p) => p.month),
+    ['2024-01']
+  )
+  assert.match(f.render('bills'), /€555.55/)
+})
+
+test('bill editor stores exact cents and rejects an end month before the first bill', async () => {
+  const { app, button, field } = desk()
+  await button('bill-new')
+  field('title', 'Internet')
+  field('area', 'Property')
+  field('euros', '16,01')
+  field('day', '31')
+  field('startMonth', '2024-05')
+  field('endMonth', '2024-04')
+  await button('bill-save')
+  assert.equal(app.data.bills.length, 0)
+  field('endMonth', '2024-08')
+  await button('bill-save')
+  assert.deepEqual(app.data.bills, [
+    {
+      id: app.data.bills[0].id,
+      title: 'Internet',
+      area: 'Property',
+      cents: 1601,
+      day: 31,
+      startMonth: '2024-05',
+      endMonth: '2024-08'
+    }
+  ])
+  await button('bill-edit', { id: app.data.bills[0].id })
+  field('euros', '17.66')
+  await button('bill-save')
+  assert.equal(app.data.bills.length, 1)
+  assert.equal(app.data.bills[0].cents, 1766)
+})
+
+test('snapshot selection starts private and uses the dated personal share for assets less liabilities', async () => {
+  const { f, button, select } = desk({
+    ...blank(),
+    snapshots: [april, { id: 'march', date: '2024-03-31', holdings: [] }]
+  })
+  assert.doesNotMatch(f.render('worth'), /7500.50|6299.95|1200.55/)
+  await button('reveal')
+  assert.match(f.render('worth'), /€6299.95/)
+  await select('snapshot', 'march')
+  assert.doesNotMatch(f.render('worth'), /Company share|€0.00|6299.95/)
+})
+
+test('manual holdings persist as independent dated snapshots and validate each valuation date', async () => {
+  const { app, f, button, field } = desk({ ...blank(), snapshots: [structuredClone(april)] })
+  await button('snapshot-copy', { id: 'april' })
+  field('date', '2024-05-01')
+  field('euros', '8100.50', 'asset')
+  field('valuedAt', '2024-05-02', 'asset')
+  await button('snapshot-save')
+  assert.equal(app.data.snapshots.length, 1)
+  field('valuedAt', '2024-05-01', 'asset')
+  await button('holding-add')
+  const ids = [...f.render('worth').matchAll(/data-field="title" data-id="([^"]+)"/g)].map((m) => m[1])
+  const id = ids.find((i) => !['asset', 'loan'].includes(i))
+  assert.ok(id, 'added holding accepts its own valuation')
+  field('title', 'Second loan', id)
+  field('kind', 'liability', id)
+  field('euros', '45.05', id)
+  field('valuedAt', '2024-04-30', id)
+  await button('snapshot-save')
+  assert.deepEqual(app.data.snapshots[0], april)
+  const next = app.data.snapshots[1]
+  assert.equal(next.date, '2024-05-01')
+  assert.notEqual(next.id, april.id)
+  assert.deepEqual(
+    next.holdings.map((h) => [h.kind, h.cents, h.valuedAt]),
+    [
+      ['asset', 810050, '2024-05-01'],
+      ['liability', 120055, '2024-04-30'],
+      ['liability', 4505, '2024-04-30']
+    ]
+  )
+  await button('snapshot-edit', { id: next.id })
+  field('euros', '8012.09', 'asset')
+  await button('snapshot-save')
+  assert.equal(app.data.snapshots.length, 2)
+  assert.equal(app.data.snapshots[1].holdings[0].cents, 801209)
+  assert.equal(app.data.snapshots[0].holdings[0].cents, 750050)
+})
+
+test('a refused save keeps the draft editable and can be retried', async () => {
+  const { app, f, button, field } = desk()
+  let markup = ''
+  app.render = () => {
+    markup = f.render('bills')
+  }
+  await button('bill-new')
+  field('title', 'Internet')
+  field('area', 'Property')
+  field('euros', '21.09')
+  const persist = app.mutate
+  app.mutate = async () => {
+    app.render()
+    return false
+  }
+  await button('bill-save')
+  assert.match(markup, /value="Internet"/)
+  assert.doesNotMatch(markup, /data-do="fin-bill-save"[^>]*disabled/)
+  app.mutate = persist
+  await button('bill-save')
+  assert.equal(app.data.bills[0].cents, 2109)
+})
+
+test('removing a mistaken schedule requires confirmation and leaves paid schedules intact', async () => {
+  const { app, button } = desk({
+    ...blank(),
+    bills: [rent, water],
+    payments: [{ id: 'p', billId: 'water', month: '2024-01', paidAt: '2024-01-19', cents: 1254 }]
+  })
+  await button('bill-edit', { id: 'rent' })
+  await button('bill-remove')
+  assert.equal(app.data.bills.length, 2)
+  await button('bill-remove-confirm')
+  assert.deepEqual(
+    app.data.bills.map((b) => b.id),
+    ['water']
+  )
+  await button('bill-edit', { id: 'water' })
+  await button('bill-remove')
+  await button('bill-remove-confirm')
+  assert.deepEqual(
+    app.data.bills.map((b) => b.id),
+    ['water']
+  )
+  assert.equal(app.data.payments[0].billId, 'water')
+})
+
+test('two separate snapshots on the same day stay selectable', async () => {
+  const { app, f, button, field, select } = desk(
+    { ...blank(), snapshots: [structuredClone(april)] },
+    '2024-04-30'
+  )
+  await button('snapshot-copy', { id: 'april' })
+  field('euros', '4800.50', 'asset')
+  await button('snapshot-save')
+  assert.equal(app.data.snapshots.length, 2)
+  await select('snapshot', app.data.snapshots[1].id)
+  await button('reveal')
+  assert.match(f.render('worth'), /€3599.95/)
+  await select('snapshot', 'april')
+  await button('reveal')
+  assert.match(f.render('worth'), /€6299.95/)
+})

@@ -1,0 +1,132 @@
+#sb-desk .work-title {
+  display: inline;
+  text-align: left;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+#sb-desk .work-title:hover {
+  color: var(--lime);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  background: none;
+}
+#sb-desk .work-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+#sb-desk .work-fields.two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#sb-desk .work-fields :is(input, select),
+#sb-desk .work-form label {
+  min-width: 0;
+  max-width: 100%;
+}
+#sb-desk .work-form {
+  min-width: 0;
+}
+#sb-desk .work-form fieldset {
+  margin: 13px 0 0;
+  padding: 10px 0 2px;
+  min-width: 0;
+  border: 0;
+  border-top: 1px solid var(--rule);
+}
+#sb-desk .work-form fieldset legend {
+  padding: 0 6px 0 0;
+  font-weight: 600;
+  font-size: 13px;
+}
+#sb-desk .work-form fieldset .work-fields:first-of-type {
+  margin-top: 0;
+}
+#sb-desk .work-next-fields,
+#sb-desk .work-options {
+  margin-top: 10px;
+}
+#sb-desk .work-options summary,
+#sb-desk .work-linked summary {
+  color: var(--lime);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 5px 0;
+}
+#sb-desk .work-actions,
+#sb-desk .work-project-head,
+#sb-desk .work-unit-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+#sb-desk .work-project-head,
+#sb-desk .work-unit-head {
+  justify-content: space-between;
+}
+#sb-desk .work-project-head {
+  margin-bottom: 13px;
+}
+#sb-desk .work-actions {
+  margin-top: 10px;
+}
+#sb-desk .work-muted {
+  color: var(--soft);
+}
+#sb-desk .sd-week button[aria-current='date'] {
+  background: #173742;
+  color: #a4f6ed;
+}
+#sb-desk .sd-week button[aria-current='date'] .sd-weekday {
+  color: #bce6e8;
+}
+#sb-desk article.sd-detailunit:focus {
+  outline: 2px solid var(--lime);
+  outline-offset: 3px;
+}
+#sb-desk .work-next-fields .sd-field {
+  margin: 0;
+}
+@media (max-width: 680px) {
+  #sb-desk .work-fields,
+  #sb-desk .work-fields.two {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #sb-desk .work-fields input[type='datetime-local'] {
+    font-size: 16px;
+  }
+  #sb-desk .work-options .work-fields {
+    grid-template-columns: 1fr;
+  }
+  #sb-desk .work-options summary,
+  #sb-desk .work-linked summary {
+    min-height: 44px;
+    padding-block: 12px;
+  }
+  #sb-desk .work-form .sd-field {
+    font-size: 13px;
+  }
+}
+@media (max-width: 370px) {
+  #sb-desk .work-fields,
+  #sb-desk .work-fields.two {
+    grid-template-columns: 1fr;
+  }
+}
+#sb-desk .work-bill-reminder .sd-field {
+  max-width: 240px;
+}
+#sb-desk .work-bill-reminder small {
+  display: block;
+  color: var(--soft);
+  font-size: 12px;
+  margin-top: 8px;
+}
+#sb-desk .work-bill-reminder .sd-err {
+  color: var(--salmon);
+  margin: 5px 0 0;
+}

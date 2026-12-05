@@ -1,0 +1,67 @@
+import { neon } from '@neondatabase/serverless'
+import { emptyWorkspace } from './model.js'
+// All private durable state, including session revocation and login limits, lives in Postgres.
+export class PostgresStore {
+  constructor(url) {
+    this.sql = neon(url)
+    this.ready = null
+  }
+  async init() {
+    if (!this.ready) {
+      const s = this.sql
+      this.ready = s
+        .transaction([
+          // Concurrent cold starts can otherwise race while creating PostgreSQL catalog entries.
+          s`SELECT pg_advisory_xact_lock(hashtext('switchboard'), hashtext('bootstrap'))`,
+          s`CREATE TABLE IF NOT EXISTS switchboard_workspace (id integer PRIMARY KEY CHECK(id=1), revision integer NOT NULL, document jsonb NOT NULL)`,
+          s`CREATE TABLE IF NOT EXISTS switchboard_sessions (token text PRIMARY KEY, expires bigint NOT NULL)`,
+          s`CREATE TABLE IF NOT EXISTS switchboard_login_limits (client text PRIMARY KEY, bucket bigint NOT NULL, hits integer NOT NULL)`,
+          s`INSERT INTO switchboard_workspace VALUES (1,1,${JSON.stringify(emptyWorkspace())}::jsonb) ON CONFLICT (id) DO NOTHING`
+        ])
+        .catch((e) => {
+          this.ready = null
+          throw e
+        })
+    }
+    await this.ready
+  }
+  async read() {
+    await this.init()
+    const [r] = await this.sql`SELECT revision, document AS data FROM switchboard_workspace WHERE id=1`
+    return r
+  }
+  async write(rev, data) {
+    await this.init()
+    const [r] = await this
+      .sql`UPDATE switchboard_workspace SET revision=revision+1,document=${JSON.stringify(data)}::jsonb WHERE id=1 AND revision=${rev} RETURNING revision`
+    return r || null
+  }
+  async hasSession(t, now) {
+    await this.init()
+    return (
+      (await this.sql`SELECT 1 FROM switchboard_sessions WHERE token=${t} AND expires>${now}`).length > 0
+    )
+  }
+  async dropSession(t) {
+    await this.init()
+    await this.sql`DELETE FROM switchboard_sessions WHERE token=${t}`
+  }
+  async createSession(t, end, now) {
+    await this.init()
+    const s = this.sql
+    await s.transaction([
+      s`DELETE FROM switchboard_sessions WHERE expires<=${now}`,
+      s`INSERT INTO switchboard_sessions VALUES(${t},${end})`
+    ])
+  }
+  async allowLogin(client, now) {
+    await this.init()
+    const s = this.sql,
+      b = Math.floor(now / 900000)
+    const [, rows] = await s.transaction([
+      s`DELETE FROM switchboard_login_limits WHERE bucket<${b}`,
+      s`INSERT INTO switchboard_login_limits VALUES(${client},${b},1) ON CONFLICT(client) DO UPDATE SET hits=CASE WHEN switchboard_login_limits.bucket=EXCLUDED.bucket THEN switchboard_login_limits.hits+1 ELSE 1 END,bucket=EXCLUDED.bucket RETURNING hits`
+    ])
+    return rows[0].hits <= 25
+  }
+}

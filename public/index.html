@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0b0f18" />
+    <meta name="robots" content="noindex,nofollow" />
+    <title>Switchboard · Personal assistant</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/features/finance.css" />
+    <link rel="stylesheet" href="/features/work.css" />
+    <link rel="stylesheet" href="/instrument.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <div class="gate" id="gate">
+      <div>
+        <div class="gate-brand">Switchboard</div>
+        <h1 id="gate-title">Opening your workspace…</h1>
+        <p id="gate-msg" role="status"></p>
+        <form id="login" hidden>
+          <label
+            >Workspace password<input
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              required /></label
+          ><button>Sign in</button>
+        </form>
+        <button id="retry" hidden>Try again</button>
+      </div>
+    </div>
+    <div id="sb-desk" class="sd-shell" hidden aria-label="Switchboard personal action dashboard">
+      <aside class="sd-rail">
+        <div class="sd-brand">
+          <span class="sd-mark" aria-hidden="true"
+            ><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span
+          >Switchboard
+        </div>
+        <div class="sd-railbody">
+          <div class="sd-areas">
+            <div class="sd-rail-label">Action queue filters</div>
+            <div id="sd-areas"></div>
+          </div>
+        </div>
+        <div class="sd-profile">
+          <b id="profile-initial">S</b>
+          <div><strong id="profile-name">Switchboard</strong><small>Personal workspace</small></div>
+        </div>
+      </aside>
+      <div class="sd-workspace">
+        <div class="sf-tabbar">
+          <div class="sf-tabs" role="tablist" aria-label="Workspace sections"></div>
+          <span class="sf-sample"><i></i><span id="connection">Private workspace</span></span>
+        </div>
+        <header class="sd-head sf-head">
+          <div class="sf-copy">
+            <div class="sf-dateline"><time id="today-label">Today</time></div>
+            <h1 id="sd-title">Action desk</h1>
+            <p id="sd-intro"></p>
+            <div class="sf-head-actions">
+              <button
+                class="sd-capture-button"
+                data-global="capture"
+                aria-expanded="false"
+                aria-controls="capture-box"
+              >
+                <i data-lucide="plus"></i>Capture task<kbd>C</kbd></button
+              ><button
+                class="sf-brief-button"
+                data-global="brief"
+                aria-expanded="false"
+                aria-controls="sf-brief"
+              >
+                <i data-lucide="audio-lines"></i>Brief me
+              </button>
+            </div>
+          </div>
+          <div class="sf-holo" aria-label="Mathematical instrument"></div>
+        </header>
+        <div class="sf-brief" id="sf-brief" role="region" aria-label="Assistant briefing" hidden></div>
+        <div class="sd-capture" id="capture-box" hidden></div>
+        <div class="sd-notice" id="sd-note" hidden>
+          <span id="sd-notetext" role="status"></span
+          ><button class="sd-iconbtn" data-global="dismiss" aria-label="Dismiss update">&#215;</button>
+        </div>
+        <form id="profile-form" class="sd-capture settings" hidden>
+          <div class="sd-sectionhead"><h2>Workspace settings</h2></div>
+          <label class="sd-field"
+            >Display name<input name="display" maxlength="60" required autocomplete="off" /></label
+          ><label class="sd-field"
+            >Areas, one per line<textarea name="areas" rows="6" required></textarea>
+          </label>
+          <p class="sf-footnote">
+            Unsorted remains available for quick capture. Areas in use must be kept.
+          </p>
+          <div class="sf-head-actions">
+            <button type="submit" class="sd-primary">Save settings</button
+            ><button type="button" class="sd-rowact" data-global="settings">Cancel</button>
+          </div>
+        </form>
+        <div id="sd-body" role="tabpanel"></div>
+        <footer class="sd-footer">
+          <span><span class="sd-light"></span> Switchboard</span
+          ><span
+            ><span class="shell-tools"
+              ><button data-global="settings">Workspace settings</button
+              ><button data-global="notifications">Reminder settings</button
+              ><button data-global="backup">Export backup</button
+              ><button data-global="logout" hidden>Sign out</button></span
+            ></span
+          >
+        </footer>
+      </div>
+    </div>
+  </body>
+</html>

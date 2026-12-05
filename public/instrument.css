@@ -1,0 +1,271 @@
+/* The compact instrument belongs to the header. Its larger view uses the browser's modal layer. */
+#sb-desk .sf-holo.si-instrument {
+  z-index: 2;
+  right: 1.4%;
+  top: 4px;
+  bottom: 4px;
+  width: 31%;
+  display: block;
+  pointer-events: auto;
+}
+#sb-desk .si-instrument .si-preview {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 4px;
+  color: #b7d9de;
+}
+#sb-desk .si-instrument .si-preview:hover {
+  background: #8bcbfa08;
+}
+.si-preview canvas {
+  position: absolute;
+  inset: 0 0 22px;
+  width: 100%;
+  height: calc(100% - 22px);
+  display: block;
+}
+.si-caption {
+  position: absolute;
+  bottom: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  font:
+    500 10px/1.3 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+  letter-spacing: 0.035em;
+}
+.si-caption svg {
+  width: 12px;
+  height: 12px;
+  color: #9ab0c5;
+}
+.si-short-name {
+  display: none;
+}
+.si-indicator {
+  width: 4px;
+  height: 4px;
+  background: #a3a2ca;
+  border-radius: 50%;
+}
+[data-playing='true'] .si-indicator {
+  background: #86ede1;
+  box-shadow: 0 0 5px #84e6e755;
+}
+#sb-desk .si-instrument .si-inline-play {
+  position: absolute;
+  bottom: 1px;
+  right: 1px;
+  width: 29px;
+  height: 29px;
+  color: #c3d5e0;
+  border: 1px solid #53677d80;
+  background-color: #132031ba;
+  border-radius: 3px;
+}
+#sb-desk .si-instrument .si-inline-play:hover {
+  color: #e6ffff;
+  border-color: #8bcac9;
+}
+.si-inline-play svg {
+  width: 13px;
+  height: 13px;
+}
+.si-dialog,
+.si-dialog * {
+  box-sizing: border-box;
+}
+.si-dialog {
+  color-scheme: dark;
+  color: #eff5f6;
+  width: min(660px, calc(100% - 30px));
+  max-width: 100%;
+  max-height: calc(100dvh - 28px);
+  overflow: auto;
+  border: 1px solid #4b677a;
+  border-radius: 6px;
+  padding: clamp(16px, 3vw, 26px);
+  background: linear-gradient(140deg, #162732, #121b2c 68%, #1b2034);
+  box-shadow: 0 18px 90px #03080dcf;
+  font-family:
+    system-ui,
+    -apple-system,
+    sans-serif;
+}
+.si-dialog::backdrop {
+  background: #040a12cb;
+}
+.si-dialog .si-dialog-head,
+.si-dialog .si-reading,
+.si-dialog .si-switches {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.si-dialog .si-dialog-head,
+.si-dialog .si-reading {
+  justify-content: space-between;
+}
+.si-dialog h2 {
+  margin: 4px 0 0;
+  font-size: clamp(25px, 4vw, 36px);
+  letter-spacing: -0.045em;
+  font-weight: 580;
+}
+.si-dialog .si-dialog-head small,
+.si-dialog .si-reading span {
+  font:
+    500 10px/1.4 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+  color: #a7c7cf;
+  letter-spacing: 0.09em;
+}
+.si-dialog button {
+  appearance: none;
+  border: 1px solid #415667;
+  padding: 6px 12px;
+  color: #c4d2de;
+  background: #152431;
+  border-radius: 3px;
+  cursor: pointer;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font:
+    500 13px/1.3 system-ui,
+    sans-serif;
+  touch-action: manipulation;
+}
+.si-dialog button:hover {
+  color: #fff;
+  background: #223b47;
+}
+.si-dialog button:focus-visible,
+#sb-desk .si-instrument button:focus-visible {
+  outline: 2px solid #99f5ed;
+  outline-offset: -2px;
+}
+.si-dialog .si-close {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+}
+.si-dialog .si-switches {
+  margin-top: 16px;
+}
+.si-dialog .si-switches button[aria-pressed='true'] {
+  border-color: #69a6ab;
+  background: #1c3e46;
+  color: #b4fcf6;
+}
+.si-stage {
+  position: relative;
+  height: clamp(165px, 37vh, 300px);
+  margin: 14px 0 8px;
+  border: 1px solid #374b5e;
+  border-radius: 4px;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 38% 40%, #122a374f, transparent 70%),
+    linear-gradient(140deg, #09151f, #101526);
+}
+.si-stage canvas {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.si-description {
+  margin: 12px 0 14px;
+  max-width: 63ch;
+  line-height: 1.55;
+  font-size: 14px;
+  color: #d3dee6;
+}
+.si-values {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 12px 0 0;
+  border-top: 1px solid #364859;
+}
+.si-values div {
+  padding-left: 12px;
+  border-left: 1px solid #364859;
+}
+.si-values div:first-child {
+  border: 0;
+  padding-left: 0;
+}
+.si-values dt {
+  font-size: 12px;
+  color: #aebdcb;
+}
+.si-values dd {
+  margin: 3px 0 0;
+  color: #a1f2eb;
+  font:
+    500 19px/1.2 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+}
+@media (max-width: 680px) {
+  #sb-desk .sf-holo.si-instrument {
+    width: 31%;
+    max-width: 148px;
+    height: 63px;
+    right: 5px;
+    top: 3px;
+    bottom: auto;
+  }
+  #sb-desk .si-instrument .si-preview {
+    right: 44px;
+    width: calc(100% - 44px);
+  }
+  .si-preview canvas {
+    inset: 0 0 13px;
+    height: calc(100% - 13px);
+  }
+  .si-caption {
+    gap: 3px;
+    bottom: 2px;
+    font-size: 9px;
+  }
+  #sb-desk .si-caption .si-indicator,
+  #sb-desk .si-caption .si-name {
+    display: none;
+  }
+  #sb-desk .si-caption .si-short-name {
+    display: inline;
+  }
+  #sb-desk .si-caption svg {
+    width: 10px;
+    height: 10px;
+  }
+  #sb-desk .si-instrument .si-inline-play {
+    height: 44px;
+    width: 44px;
+    top: 5px;
+    right: 0;
+    border-color: transparent;
+    background: transparent;
+  }
+  .si-dialog button {
+    min-height: 44px;
+  }
+}

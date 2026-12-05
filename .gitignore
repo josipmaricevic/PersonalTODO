@@ -1,0 +1,18 @@
+node_modules/
+dist/
+.vercel/
+.env*
+!.env.example
+.data/
+backups/
+*.sqlite*
+*.db
+*.db-wal
+*.db-shm
+artifacts/
+test-results/
+playwright-report/
+.DS_Store
+# Original design studies and personal product brief are local working material.
+design/
+PRODUCT.md

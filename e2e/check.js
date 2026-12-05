@@ -1,0 +1,136 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, rm, mkdir } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { once } from 'node:events'
+import { chromium } from 'playwright'
+import { createApp } from '../server/http.js'
+import { Store } from '../server/store.js'
+import { today } from '../public/lib/dates.js'
+import { demoWorkspace } from '../server/demo.js'
+const directory = await mkdtemp(join(tmpdir(), 'switchboard-browser-')),
+  db = new Store(join(directory, 'test.sqlite'), demoWorkspace),
+  server = createApp({ store: db, demo: true })
+let browser
+try {
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const base = 'http://127.0.0.1:' + server.address().port
+  browser = await chromium.launch({
+    ...(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : {}),
+    args: ['--disable-background-networking']
+  })
+  const ctx = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      timezoneId: 'America/New_York',
+      reducedMotion: 'reduce'
+    }),
+    page = await ctx.newPage(),
+    errors = []
+  page.setDefaultTimeout(5000)
+  page.on('pageerror', (err) => errors.push(err.message))
+  const q = (s) => page.locator(s),
+    tab = (v) => q('#tab-' + v).click(),
+    click = (a) =>
+      q('[data-do="' + a + '"]')
+        .first()
+        .click(),
+    filled = (sel, value) => q(sel).fill(value),
+    waitForText = (sel, text) =>
+      page.waitForFunction(([s, t]) => document.querySelector(s)?.textContent.includes(t), [sel, text])
+  await page.goto(base)
+  await q('#tab-desk').waitFor()
+  await q('#sb-desk canvas').first().waitFor({ state: 'attached' })
+  assert.equal(await q('[role=tab]').count(), 5)
+  await mkdir('artifacts', { recursive: true })
+  await page.screenshot({ path: 'artifacts/desktop.png', fullPage: true })
+  await q('[data-si=open]').click()
+  await q('[data-si=lorenz]').click()
+  await q('.si-dialog[open] canvas').waitFor({ state: 'visible' })
+  assert.equal(await q('[data-si=lorenz]').getAttribute('aria-pressed'), 'true')
+  await q('.si-dialog').screenshot({ path: 'artifacts/lorenz.png' })
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Workspace settings' }).click()
+  await filled('#profile-form [name=display]', 'Test workspace')
+  const areaBox = q('#profile-form [name=areas]')
+  await areaBox.fill((await areaBox.inputValue()) + '\nGarden')
+  await q('#profile-form button[type=submit]').click()
+  await waitForText('#profile-name', 'Test workspace')
+  await page.reload()
+  await waitForText('#sd-areas', 'Garden')
+  await waitForText('#profile-name', 'Test workspace')
+  await q('[data-global=brief]').click()
+  assert.match(await q('#sf-brief').innerText(), /commitment/i)
+  await tab('reports')
+  await q('[data-global=capture]').click()
+  await filled('#sd-new', 'Browser test promise')
+  await q('#sd-new').press('Enter')
+  await waitForText('#sd-body', 'Browser test promise')
+  await page.reload()
+  await q('button[aria-label="Complete Browser test promise"]').click()
+  await waitForText('#sd-notetext', 'marked done')
+  await tab('projects')
+  await click('work-new-project')
+  await filled('input[name=title]', 'Replace gate')
+  await q('select[name=nextTaskId]').selectOption('__new__')
+  await filled('input[name=nextTitle]', 'Measure gate')
+  await click('work-save-project')
+  await waitForText('#sd-body', 'Replace gate')
+  await tab('bills')
+  await click('fin-bill-new')
+  await filled('[data-field=title]', 'Internet test')
+  await filled('[data-field=euros]', '24.50')
+  await filled('[data-field=day]', '1')
+  await click('fin-bill-save')
+  await waitForText('#sd-body', 'Internet test')
+  const bill = q('.sf-billrow').filter({ hasText: 'Internet test' })
+  await bill.getByRole('button', { name: /paid/i }).click()
+  await waitForText('#sd-notetext', 'recorded')
+  assert.equal(db.read().data.payments.length, 1)
+  await tab('worth')
+  await click('fin-reveal')
+  await waitForText('#sd-body', '745,000')
+  await click('fin-snapshot-new')
+  await filled('.fin-holding input[data-field=title]', 'Cash test')
+  await filled('.fin-holding input[data-field=euros]', '1000')
+  await click('fin-snapshot-save')
+  await waitForText('#sd-body', 'Cash test')
+  await tab('reports')
+  await q('[data-do=report-period][data-type=week]').click()
+  await filled('[data-note=lesson]', 'Keep one evening free.')
+  await click('report-save')
+  await waitForText('#sd-notetext', 'Report saved')
+  const snap = db.read().data.reports[0]
+  assert.equal(snap.notes.lesson, 'Keep one evening free.')
+  assert(snap.rows.find((x) => x.title === 'Browser test promise'))
+  await page.reload()
+  await q('[data-do=report-open]').first().click()
+  assert.equal(await q('[data-note=lesson]').inputValue(), 'Keep one evening free.')
+  await click('report-export')
+  assert.match(await q('#sf-export').inputValue(), /Keep one evening free/)
+  for (const width of [1024, 736, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 })
+    for (const v of ['desk', 'projects', 'bills', 'worth', 'reports']) {
+      await tab(v)
+      await q('#sd-body').waitFor()
+      assert(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+        'Overflow ' + v + ' at ' + width
+      )
+    }
+    if (width === 390) {
+      await tab('desk')
+      await page.screenshot({ path: 'artifacts/mobile.png', fullPage: true })
+    }
+  }
+  assert.deepEqual(errors, [])
+  console.log(
+    'PASS: capture, projects, bills, portfolio snapshots, archived reports across reload, five responsive tabs, and instrument mounted. No page errors.'
+  )
+} finally {
+  await browser?.close()
+  server.closeAllConnections()
+  if (server.listening) await new Promise((ok) => server.close(ok))
+  db.close()
+  await rm(directory, { force: true, recursive: true })
+}
