@@ -67,7 +67,11 @@ test('local app serves shell, persists valid writes, and rejects invalid request
   }
 })
 test('password login isolates the workspace and log out invalidates the session', async () => {
-  const a = await start({ password: 'fixture-only', origin: 'https://planner.example' })
+  const a = await start({
+    password: 'fixture-only',
+    ownerEmail: 'owner@example.invalid',
+    origin: 'https://planner.example'
+  })
   try {
     const call = (url, method = 'GET', body, cookie) =>
       raw(a.base + url, {
@@ -82,7 +86,10 @@ test('password login isolates the workspace and log out invalidates the session'
       })
     assert.equal((await call('/api/workspace')).status, 401)
     assert.equal((await call('/api/login', 'POST', { password: 'wrong' })).status, 401)
-    const login = await call('/api/login', 'POST', { password: 'fixture-only' })
+    const login = await call('/api/login', 'POST', {
+      email: 'owner@example.invalid',
+      password: 'fixture-only'
+    })
     assert.equal(login.status, 200)
     const h = login.headers.get('set-cookie')
     assert.match(h, /HttpOnly/)

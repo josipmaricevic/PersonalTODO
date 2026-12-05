@@ -3,6 +3,7 @@ import { icon } from './lib/icons.js'
 import { mountInstrument } from './lib/instrument.js'
 import { createWork } from './features/work.js'
 import { createFinance } from './features/finance.js'
+import { createHealth } from './features/health.js'
 import { createReports } from './features/reports.js'
 const $ = (s) => document.querySelector(s),
   root = $('#sb-desk'),
@@ -20,7 +21,8 @@ const tabs = [
   ['projects', 'Projects', 'folders'],
   ['bills', 'Bills', 'receipt'],
   ['worth', 'Net worth', 'landmark'],
-  ['reports', 'Reports', 'notebook-pen']
+  ['reports', 'Reports', 'notebook-pen'],
+  ['health', 'Health', 'activity']
 ]
 const api = (path, method = 'GET', body) =>
   fetch('/api/' + path, {
@@ -40,7 +42,8 @@ let data = null,
   auth = false,
   demo = false,
   day = today(zone),
-  hasInstrument = false
+  hasInstrument = false,
+  sessionEpoch = 0
 let delivered = new Set()
 try {
   delivered = new Set(JSON.parse(sessionStorage.getItem('switchboard:reminders') || '[]'))
@@ -77,14 +80,28 @@ const app = {
   render,
   notice,
   openCapture,
+  sessionExpired: () => gateMessage('Sign in', 'Your session has ended. Sign in to continue.', true),
   closeCapture,
   mutate
 }
+const sessions =
+  typeof BroadcastChannel === 'function' ? new BroadcastChannel('switchboard-session') : null
+sessions?.addEventListener('message', ({ data: signal }) => {
+  if (signal === 'signed-out' && auth && data)
+    gateMessage('Sign in', 'You signed out in another tab.', true)
+})
 const work = createWork(app),
   finance = createFinance(app),
-  reports = createReports(app)
+  reports = createReports(app),
+  health = createHealth(app)
 const section = () =>
-  active === 'desk' || active === 'projects' ? work : active === 'reports' ? reports : finance
+  active === 'desk' || active === 'projects'
+    ? work
+    : active === 'reports'
+      ? reports
+      : active === 'health'
+        ? health
+        : finance
 const owner = (target) =>
   target.dataset.do?.startsWith('report-')
     ? reports
@@ -94,6 +111,7 @@ const owner = (target) =>
         ? work
         : section()
 const intro = {
+  health: 'Lab reports, original files and measurements over time.',
   bills: 'Monthly payments, due dates and recorded payments.',
   worth: 'Dated personal assets and liabilities. Amounts are private until revealed.',
   reports: 'Weekly, monthly and yearly reviews · Your activity and reflections',
@@ -106,7 +124,8 @@ function notice(message) {
 }
 function go(view, updateURL = true) {
   if (!tabs.some((t) => t[0] === view)) return
-  if (view !== active) {
+  const changed = view !== active
+  if (changed) {
     section().leave?.()
     brief = false
     closeCapture(false)
@@ -114,6 +133,7 @@ function go(view, updateURL = true) {
   }
   if (updateURL && location.hash !== '#' + active) history.pushState(null, '', '#' + active)
   render()
+  if (changed && data) section().enter?.()
 }
 function openCapture() {
   capture = true
@@ -179,6 +199,7 @@ function render() {
   $('[data-global=logout]').hidden = !auth
 }
 function gateMessage(title, message, login = false) {
+  sessionEpoch++
   section().leave?.()
   data = null
   revision = 0
@@ -206,9 +227,11 @@ function gateMessage(title, message, login = false) {
   if (login) $('#login input').focus()
 }
 async function load(initial = false) {
+  const epoch = sessionEpoch
   const r = await api('workspace')
+  if (epoch !== sessionEpoch) return false
   if (r.status === 401) {
-    gateMessage('Sign in', 'Your tasks, finances and reports are private.', true)
+    gateMessage('Sign in', 'Sign in with the owner email and password.', true)
     return false
   }
   if (!r.ok) {
@@ -218,6 +241,7 @@ async function load(initial = false) {
     return false
   }
   const result = await r.json()
+  if (epoch !== sessionEpoch) return false
   data = result.data
   revision = result.revision
   auth = result.authenticated
@@ -225,6 +249,7 @@ async function load(initial = false) {
   gate.hidden = true
   root.hidden = false
   render()
+  section().enter?.()
   if (!hasInstrument) {
     mountInstrument($('.sf-holo'))
     hasInstrument = true
@@ -236,12 +261,14 @@ async function mutate(fn) {
     notice('Another save is in progress. Try again in a moment.')
     return false
   }
+  const epoch = sessionEpoch
   const expected = revision,
     patched = structuredClone(data)
   busy = true
   try {
     fn(patched)
     const r = await api('workspace', 'PUT', { revision: expected, data: patched })
+    if (epoch !== sessionEpoch) return false
     if (r.status === 401) {
       gateMessage('Session expired', 'Sign in again to continue.', true)
       return false
@@ -259,6 +286,7 @@ async function mutate(fn) {
       return false
     }
     const out = await r.json()
+    if (epoch !== sessionEpoch) return false
     data = patched
     revision = out.revision
     render()
@@ -339,14 +367,17 @@ function checkReminders() {
 }
 async function refreshOnFocus() {
   if (!data || busy || document.hidden) return
+  const epoch = sessionEpoch
   try {
     const r = await api('workspace')
+    if (epoch !== sessionEpoch) return
     if (r.status === 401) {
       gateMessage('Sign in', 'Your session has ended.', true)
       return
     }
     if (!r.ok) return
     const latest = await r.json()
+    if (epoch !== sessionEpoch || !data) return
     if (latest.revision > revision && !busy) {
       if (
         capture ||
@@ -433,8 +464,11 @@ root.addEventListener('click', (e) => {
       case 'logout':
         api('logout', 'POST', {})
           .then((r) => {
-            if (r.ok) location.reload()
-            else notice('Could not sign out. Retry.')
+            if (r.ok) {
+              sessions?.postMessage('signed-out')
+              gateMessage('Sign in', 'You are signed out.', true)
+              location.reload()
+            } else notice('Could not sign out. Retry.')
           })
           .catch(() => notice('Could not sign out. Retry.'))
         break
@@ -514,9 +548,10 @@ document.addEventListener('keydown', (e) => {
 })
 $('#login').addEventListener('submit', async (e) => {
   e.preventDefault()
-  const password = e.currentTarget.elements.password.value
+  const password = e.currentTarget.elements.password.value,
+    email = e.currentTarget.elements.email.value
   try {
-    const r = await api('login', 'POST', { password })
+    const r = await api('login', 'POST', { email, password })
     if (!r.ok) {
       $('#gate-msg').textContent = (await r.json()).error
       return
@@ -535,6 +570,9 @@ const start = () =>
     .catch(() => gateMessage('Workspace unavailable', 'Check your connection and try again.'))
 $('#retry').addEventListener('click', start)
 window.addEventListener('focus', refreshOnFocus)
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted) refreshOnFocus()
+})
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) refreshOnFocus()
 })

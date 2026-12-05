@@ -3,6 +3,7 @@ import { mkdtemp, rm, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { once } from 'node:events'
+import { checkHealth } from './health.js'
 import { chromium } from 'playwright'
 import { createApp } from '../server/http.js'
 import { Store } from '../server/store.js'
@@ -10,7 +11,12 @@ import { today } from '../public/lib/dates.js'
 import { demoWorkspace } from '../server/demo.js'
 const directory = await mkdtemp(join(tmpdir(), 'switchboard-browser-')),
   db = new Store(join(directory, 'test.sqlite'), demoWorkspace),
-  server = createApp({ store: db, demo: true })
+  server = createApp({
+    store: db,
+    demo: true,
+    ownerEmail: 'owner@example.invalid',
+    password: 'browser-test-only'
+  })
 let browser
 try {
   server.listen(0, '127.0.0.1')
@@ -39,9 +45,17 @@ try {
     waitForText = (sel, text) =>
       page.waitForFunction(([s, t]) => document.querySelector(s)?.textContent.includes(t), [sel, text])
   await page.goto(base)
+  await q('#login').waitFor()
+  assert.equal(await q('#sb-desk').isVisible(), false)
+  await filled('#login [name=email]', 'other@example.invalid')
+  await filled('#login [name=password]', 'browser-test-only')
+  await q('#login button').click()
+  await waitForText('#gate-msg', 'Incorrect email or password.')
+  await filled('#login [name=email]', 'owner@example.invalid')
+  await q('#login button').click()
   await q('#tab-desk').waitFor()
   await q('#sb-desk canvas').first().waitFor({ state: 'attached' })
-  assert.equal(await q('[role=tab]').count(), 5)
+  assert.equal(await q('[role=tab]').count(), 6)
   await mkdir('artifacts', { recursive: true })
   await page.screenshot({ path: 'artifacts/desktop.png', fullPage: true })
   await q('[data-si=open]').click()
@@ -108,9 +122,10 @@ try {
   assert.equal(await q('[data-note=lesson]').inputValue(), 'Keep one evening free.')
   await click('report-export')
   assert.match(await q('#sf-export').inputValue(), /Keep one evening free/)
+  const { original: originalURL, viewURL } = await checkHealth(page, base)
   for (const width of [1024, 736, 390, 320]) {
     await page.setViewportSize({ width, height: 844 })
-    for (const v of ['desk', 'projects', 'bills', 'worth', 'reports']) {
+    for (const v of ['desk', 'projects', 'bills', 'worth', 'reports', 'health']) {
       await tab(v)
       await q('#sd-body').waitFor()
       assert(
@@ -123,9 +138,27 @@ try {
       await page.screenshot({ path: 'artifacts/mobile.png', fullPage: true })
     }
   }
+  const viewer = await ctx.newPage()
+  await viewer.goto(new URL(viewURL, base).href)
+  await viewer.locator('[data-reader-ready="pdf"]').waitFor()
+  await q('[data-global=logout]').click()
+  await q('#login').waitFor()
+  for (const endpoint of ['/api/workspace', '/api/health', originalURL])
+    assert.equal((await ctx.request.get(new URL(endpoint, base).href)).status(), 401)
+  await viewer.bringToFront()
+  await viewer.locator('[data-reader-state="error"],#login:visible').first().waitFor()
+  assert(
+    !(
+      await viewer
+        .locator('#page-text')
+        .textContent()
+        .catch(() => '')
+    )?.includes('Synthetic laboratory')
+  )
+  await viewer.close()
   assert.deepEqual(errors, [])
   console.log(
-    'PASS: capture, projects, bills, portfolio snapshots, archived reports across reload, five responsive tabs, and instrument mounted. No page errors.'
+    'PASS: capture, projects, bills, portfolio snapshots, archived reports across reload, owner-only sign-in and logout, health archive and trends, protected originals, six responsive tabs, and instrument mounted. No page errors.'
   )
 } finally {
   await browser?.close()

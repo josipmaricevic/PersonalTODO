@@ -1,6 +1,9 @@
 import { neon } from '@neondatabase/serverless'
 import { emptyWorkspace } from './model.js'
 // All private durable state, including session revocation and login limits, lives in Postgres.
+function healthReport(row) {
+  return row ? { id: row.id, revision: row.revision, ...row.document, original: row.original } : null
+}
 export class PostgresStore {
   constructor(url) {
     this.sql = neon(url)
@@ -14,6 +17,10 @@ export class PostgresStore {
           // Concurrent cold starts can otherwise race while creating PostgreSQL catalog entries.
           s`SELECT pg_advisory_xact_lock(hashtext('switchboard'), hashtext('bootstrap'))`,
           s`CREATE TABLE IF NOT EXISTS switchboard_workspace (id integer PRIMARY KEY CHECK(id=1), revision integer NOT NULL, document jsonb NOT NULL)`,
+          s`CREATE TABLE IF NOT EXISTS switchboard_health_reports (
+            id text PRIMARY KEY, revision integer NOT NULL, document jsonb NOT NULL,
+            original jsonb, content bytea, CHECK ((original IS NULL) = (content IS NULL))
+          )`,
           s`CREATE TABLE IF NOT EXISTS switchboard_sessions (token text PRIMARY KEY, expires bigint NOT NULL)`,
           s`CREATE TABLE IF NOT EXISTS switchboard_login_limits (client text PRIMARY KEY, bucket bigint NOT NULL, hits integer NOT NULL)`,
           s`INSERT INTO switchboard_workspace VALUES (1,1,${JSON.stringify(emptyWorkspace())}::jsonb) ON CONFLICT (id) DO NOTHING`
@@ -35,6 +42,41 @@ export class PostgresStore {
     const [r] = await this
       .sql`UPDATE switchboard_workspace SET revision=revision+1,document=${JSON.stringify(data)}::jsonb WHERE id=1 AND revision=${rev} RETURNING revision`
     return r || null
+  }
+  async listHealth() {
+    await this.init()
+    const rows = await this
+      .sql`SELECT id, revision, document, original FROM switchboard_health_reports ORDER BY document->>'date' DESC, id`
+    return rows.map(healthReport)
+  }
+  async saveHealth({ id, revision, ...document }, original) {
+    await this.init()
+    const data = JSON.stringify(document)
+    const meta = original ? JSON.stringify(original.meta) : null
+    // A base64 parameter avoids relying on the HTTP driver's Buffer serialization.
+    const bytes = original ? original.bytes.toString('base64') : null
+    const rows =
+      revision === 0
+        ? await this.sql`INSERT INTO switchboard_health_reports(id,revision,document,original,content)
+          VALUES(${id},1,${data}::jsonb,${meta}::jsonb,decode(${bytes},'base64'))
+          ON CONFLICT(id) DO NOTHING RETURNING id,revision,document,original`
+        : await this.sql`UPDATE switchboard_health_reports SET revision=revision+1,
+          document=${data}::jsonb, original=coalesce(${meta}::jsonb,original),
+          content=coalesce(decode(${bytes},'base64'),content) WHERE id=${id} AND revision::bigint=${revision}
+          RETURNING id,revision,document,original`
+    return healthReport(rows[0])
+  }
+  async healthOriginal(id) {
+    await this.init()
+    const [row] = await this
+      .sql`SELECT original,encode(content,'base64') AS content FROM switchboard_health_reports WHERE id=${id} AND original IS NOT NULL`
+    return row ? { meta: row.original, bytes: Buffer.from(row.content, 'base64') } : null
+  }
+  async deleteHealth(id, revision) {
+    await this.init()
+    const rows = await this
+      .sql`DELETE FROM switchboard_health_reports WHERE id=${id} AND revision::bigint=${revision} RETURNING id`
+    return rows.length === 1
   }
   async hasSession(t, now) {
     await this.init()

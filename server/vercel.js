@@ -1,3 +1,4 @@
+import { ownerAddress } from './owner.js'
 import { api } from './api.js'
 import { PostgresStore } from './postgres.js'
 let db
@@ -8,9 +9,13 @@ export function makeHandler(env = process.env, storeFactory = (url) => (db ??= n
         { error: message },
         { status: 503, headers: { 'cache-control': 'private, no-store' } }
       )
-    if (!env.DATABASE_URL || !env.SWITCHBOARD_PASSWORD)
+    if (
+      !env.DATABASE_URL ||
+      !env.SWITCHBOARD_PASSWORD?.trim() ||
+      !ownerAddress(env.SWITCHBOARD_OWNER_EMAIL)
+    )
       return unavailable(
-        'Private workspace is not configured. Set DATABASE_URL and SWITCHBOARD_PASSWORD on Vercel.'
+        'Private workspace is not configured. Check the database and owner sign-in settings.'
       )
     const url = new URL(request.url)
     if (url.protocol !== 'https:' && env.VERCEL_ENV !== 'development')
@@ -19,6 +24,7 @@ export function makeHandler(env = process.env, storeFactory = (url) => (db ??= n
       return await api(request, {
         store: storeFactory(env.DATABASE_URL),
         password: env.SWITCHBOARD_PASSWORD,
+        ownerEmail: env.SWITCHBOARD_OWNER_EMAIL,
         origin: url.origin,
         client: request.headers.get('x-vercel-forwarded-for')?.split(',')[0].trim() || 'shared'
       })

@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { resolve, sep, extname } from 'node:path'
 import { api, MAX_BODY } from './api.js'
+import { pdfAssets, readerPolicy } from './pdf-assets.js'
 const root = fileURLToPath(new URL('../public/', import.meta.url))
 const types = {
   '.html': 'text/html; charset=utf-8',
@@ -71,8 +72,22 @@ export function createApp(opts) {
         res.end()
         return
       }
-      const file = resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname))
-      if (!file.startsWith(resolve(root) + sep) || !types[extname(file)]) {
+      const asset = pdfAssets.get(pathname)
+      const file = asset
+        ? fileURLToPath(asset)
+        : resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname))
+      const type = asset
+        ? {
+            '.mjs': types['.js'],
+            '.js': types['.js'],
+            '.ttf': 'font/ttf',
+            '': 'text/plain; charset=utf-8'
+          }[extname(file)] || 'application/octet-stream'
+        : types[extname(file)]
+      if (
+        (!asset && (!file.startsWith(resolve(root) + sep) || pathname.startsWith('/vendor/pdfjs/'))) ||
+        !type
+      ) {
         res.writeHead(404)
         res.end()
         return
@@ -85,7 +100,8 @@ export function createApp(opts) {
         res.end()
         return
       }
-      res.writeHead(200, { 'content-type': types[extname(file)] })
+      if (pathname === '/original.html' || asset) res.setHeader('content-security-policy', readerPolicy)
+      res.writeHead(200, { 'content-type': type })
       res.end(req.method === 'HEAD' ? undefined : bytes)
     } catch {
       if (!res.headersSent) res.writeHead(500)

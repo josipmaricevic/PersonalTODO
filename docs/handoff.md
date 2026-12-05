@@ -10,7 +10,9 @@ The accepted design is a desktop-first science-fiction assistant, with a fully u
 | Binary stars and Lorenz simulations | `public/lib/instrument.js`, `public/instrument.css` |
 | Tasks, projects, area/context filtering, follow-ups and daily brief | `public/features/work.js` |
 | Monthly billing, occurrences and dated holdings | `public/features/finance.js` |
+| Private Health archive, marker series and report editor | `public/features/health.js`, `public/lib/health.js`, `server/health.js`, `api/health.js` |
 | Activity aggregation, reflections, snapshot archive and text export | `public/features/reports.js` |
+| Original document viewer and locally served PDF.js assets | `public/original.html`, `public/original.js`, `scripts/build.js` |
 | Workspace schema, validation, authentication and revisions | `server/model.js`, `server/api.js` |
 | Vercel functions and Neon persistence | `api/`, `server/vercel.js`, `server/postgres.js` |
 | Local SQLite and isolated demo | `server/store.js`, `server/main.js`, `server/demo.js` |
@@ -24,4 +26,4 @@ Features receive an application object with the latest document and a versioned 
 - **Longer-term storage.** The baseline stores a versioned JSON document. A request has an approximately 3.8 MB application limit. Normalize activity or use smaller writes as history grows. Keep optimistic conflict checks and test simultaneous desktop/phone saves.
 - **Production operations.** Connect the chosen Vercel project to a dedicated database, set secrets, exercise login on a real phone and rehearse recovery from a backup. Local integration tests do not establish deployment status.
 
-Each subsystem has domain tests under `tests/`. The browser acceptance suite exercises the real server, forms, navigation, persistence and responsive widths. User data is never needed for these checks.
+Each subsystem has domain tests under `tests/`. The browser acceptance suite exercises the real server, forms, navigation, persistence and responsive widths. User data is never needed for these checks. Health is fetched separately from the planner. Its originals stay in the authenticated database and are included in database backups. The deployed owner identity is supplied only through server settings.

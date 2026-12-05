@@ -1,6 +1,6 @@
 # Switchboard
 
-A private, desktop-first personal assistant with five tabs, a shared action queue and a responsive phone layout. The app opens to the work that needs attention across your areas. Switch the queue between your desk, errands and calls without losing sight of a bill or promise.
+A private, desktop-first personal assistant with six tabs, a shared action queue and a responsive phone layout. The app opens to the work that needs attention across your areas. Switch the queue between your desk, errands and calls without losing sight of a bill or promise.
 
 ![Switchboard action desk showing fictional demo records](docs/screenshots/action-desk.png)
 
@@ -26,14 +26,23 @@ To explore the app with fictional examples, run `npm run demo` and open [the sep
 | Bills | Set up a monthly bill, track individual unpaid months, record and reopen payments. Month-end due days clamp to the actual calendar. |
 | Net worth | Create dated snapshots of personal-share assets and liabilities. Historical balances stay independent of recorded bill payments. Figures are hidden on entry. |
 | Reports | Review weeks, months or years, inspect the underlying activity, record reflections and save a dated snapshot. Reopen, refresh, copy or download a saved report. |
+| Health | Archive original lab PDFs or photos, enter measured values and printed reference limits, compare readings from the same lab over time, and keep private observations. |
 
 The header contains a playable science display. Open **Binary stars** to see a two-body orbit with equal-time markers, or switch to the [**Lorenz attractor**](docs/screenshots/lorenz.png) to watch a trajectory evolve from the convection equations. The animation respects reduced motion and pauses when it is offscreen. [Watch both simulations](docs/screenshots/science-instrument.gif).
 
 Switchboard uses the Europe/Zagreb calendar for deadlines and reports. Data is saved on the server. An expected revision protects against silent overwrites between devices. The briefing is generated locally from recorded commitments. No AI key, external analytics or banking access is needed.
 
+## Track lab reports
+
+[Preview the Health trends screen with fictional data](docs/screenshots/health-trends.png).
+
+Open **Health → Add report** and enter the laboratory and date printed on the report. Attach the original PDF, JPEG or PNG (up to 3 MiB), then enter the measurements you want to follow. You may save the original first and add measurements later. For the next visit, open the previous report and use **Repeat panel** to copy just the laboratory, measurement names and units. Values and reference ranges start blank. **Open original** opens a private reader with page controls and copyable text for text-based PDFs. Scans can be viewed. There is no OCR or automatic diagnosis.
+
+**Trends** groups readings by measurement, laboratory and unit. It keeps qualified results such as `<5` and ambiguous number formats in the source report. Each plotted value links back to its report. Reference flags use the limits entered from that specific report. Use the notes to record your own observations and questions. See [MedlinePlus on comparing lab results](https://medlineplus.gov/lab-tests/how-to-understand-your-lab-results/) for background.
+
 ## Deploy on Vercel
 
-Use the repository root, Node.js 24 and the committed Vercel configuration. The site serves `dist/`; the three authenticated functions live in `api/`. The hosted workspace uses Neon Postgres. Set **DATABASE_URL** and **SWITCHBOARD_PASSWORD** in the project environment before opening the app. Missing settings leave private data inaccessible. See [the deployment and recovery guide](docs/deployment.md) for the setup, verification steps and backup options.
+Use the repository root, Node.js 24 and the committed Vercel configuration. The site serves `dist/`; the private API functions live in `api/`. The hosted workspace uses Neon Postgres. Set **DATABASE_URL**, **SWITCHBOARD_OWNER_EMAIL** and **SWITCHBOARD_PASSWORD** in the project environment before opening the app. Missing settings leave private data inaccessible. See [the deployment and recovery guide](docs/deployment.md) for the setup, verification steps and backup options.
 
 ## Verification
 
@@ -48,4 +57,4 @@ The browser suite uses a disposable database. To use an installed Chromium brows
 
 ## Boundaries
 
-Reminders fire while the app is open. An optional system notification keeps task details off the lock screen. Closed-app push and scheduled emails are future work. Workspaces and snapshots are manual records. The app does not fetch valuations or move money. The baseline uses one password-protected owner workspace and an optimistic whole-workspace save. See the [implementation handoff](docs/handoff.md) for extension points.
+Reminders fire while the app is open. An optional system notification keeps task details off the lock screen. Closed-app push and scheduled emails are future work. Workspaces and snapshots are manual records. The app does not fetch valuations or move money. The hosted app accepts one configured email and password. There is no signup. The planner uses an optimistic whole-workspace save. Health records have separate revisions and original files. See the [implementation handoff](docs/handoff.md) for extension points.

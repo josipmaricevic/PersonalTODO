@@ -4,6 +4,7 @@ export const origin = 'https://planner.example'
 export const env = {
   DATABASE_URL: 'postgresql://test:test@db.example/fixture',
   SWITCHBOARD_PASSWORD: 'switchboard-test-only',
+  SWITCHBOARD_OWNER_EMAIL: 'owner@example.invalid',
   VERCEL_ENV: 'production'
 }
 
@@ -22,7 +23,10 @@ export async function checkAcrossInstances(first, second) {
   const read = (fn, cookie) => fn(request('/api/workspace', { cookie }))
   assert.equal((await read(second)).status, 401)
   const login = await first(
-    request('/api/login', { method: 'POST', body: { password: env.SWITCHBOARD_PASSWORD } })
+    request('/api/login', {
+      method: 'POST',
+      body: { email: env.SWITCHBOARD_OWNER_EMAIL, password: env.SWITCHBOARD_PASSWORD }
+    })
   )
   assert.equal(login.status, 200)
   const setCookie = login.headers.get('set-cookie')

@@ -2,6 +2,17 @@ import { DatabaseSync } from 'node:sqlite'
 import { chmodSync, existsSync, mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { emptyWorkspace, validate } from './model.js'
+const healthColumns = 'id, revision, document, original'
+function healthReport(row) {
+  return row
+    ? {
+        id: row.id,
+        revision: row.revision,
+        ...JSON.parse(row.document),
+        original: JSON.parse(row.original)
+      }
+    : null
+}
 export class Store {
   constructor(file, initial = emptyWorkspace) {
     if (file !== ':memory:') mkdirSync(dirname(resolve(file)), { recursive: true, mode: 0o700 })
@@ -10,6 +21,10 @@ export class Store {
     this.db.exec(
       'PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS workspace (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, document TEXT NOT NULL)'
     )
+    this.db.exec(`CREATE TABLE IF NOT EXISTS health_reports (
+      id TEXT PRIMARY KEY NOT NULL, revision INTEGER NOT NULL, document TEXT NOT NULL,
+      original TEXT, content BLOB, CHECK ((original IS NULL) = (content IS NULL))
+    )`)
     if (!this.db.prepare('SELECT 1 FROM workspace WHERE id=1').get())
       this.db
         .prepare('INSERT OR IGNORE INTO workspace VALUES(1,1,?)')
@@ -25,6 +40,47 @@ export class Store {
       .prepare('UPDATE workspace SET revision=revision+1,document=? WHERE id=1 AND revision=?')
       .run(JSON.stringify(data), revision)
     return result.changes ? { revision: revision + 1, data } : null
+  }
+  listHealth() {
+    return this.db
+      .prepare(`SELECT ${healthColumns} FROM health_reports ORDER BY document->>'date' DESC, id`)
+      .all()
+      .map(healthReport)
+  }
+  saveHealth({ id, revision, ...document }, original) {
+    const data = JSON.stringify(document)
+    const meta = original ? JSON.stringify(original.meta) : null,
+      bytes = original?.bytes ?? null
+    if (revision === 0)
+      return healthReport(
+        this.db
+          .prepare(
+            `INSERT INTO health_reports(id,revision,document,original,content)
+        VALUES(?,1,?,?,?) ON CONFLICT(id) DO NOTHING RETURNING ${healthColumns}`
+          )
+          .get(id, data, meta, bytes)
+      )
+    return healthReport(
+      this.db
+        .prepare(
+          `UPDATE health_reports SET revision=revision+1, document=?,
+      original=coalesce(?,original), content=coalesce(?,content) WHERE id=? AND revision=?
+      RETURNING ${healthColumns}`
+        )
+        .get(data, meta, bytes, id, revision)
+    )
+  }
+  healthOriginal(id) {
+    const row = this.db
+      .prepare('SELECT original, content FROM health_reports WHERE id=? AND original IS NOT NULL')
+      .get(id)
+    return row ? { meta: JSON.parse(row.original), bytes: row.content } : null
+  }
+  deleteHealth(id, revision) {
+    return (
+      this.db.prepare('DELETE FROM health_reports WHERE id=? AND revision=?').run(id, revision)
+        .changes === 1
+    )
   }
   backup(file) {
     if (existsSync(file)) throw Error('Choose a new backup filename')

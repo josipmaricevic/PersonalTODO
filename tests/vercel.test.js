@@ -5,13 +5,14 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import workspace from '../api/workspace.js'
 import login from '../api/login.js'
+import health from '../api/health.js'
 import logout from '../api/logout.js'
 import { makeHandler } from '../server/vercel.js'
 import { Store } from '../server/store.js'
 import { checkAcrossInstances, env, request } from './helpers/handlers.js'
 
-test('actual Vercel functions return 503 without either private setting', async (t) => {
-  const keys = ['SWITCHBOARD_PASSWORD', 'DATABASE_URL'],
+test('actual Vercel functions return 503 when a required setting is missing', async (t) => {
+  const keys = ['SWITCHBOARD_PASSWORD', 'DATABASE_URL', 'SWITCHBOARD_OWNER_EMAIL'],
     previous = keys.map((k) => process.env[k])
   t.after(() =>
     keys.forEach((k, i) => {
@@ -19,18 +20,21 @@ test('actual Vercel functions return 503 without either private setting', async 
       else process.env[k] = previous[i]
     })
   )
-  for (const [password, url] of [
+  for (const [password, url, owner] of [
     [undefined, undefined],
     ['test-only', undefined],
-    [undefined, env.DATABASE_URL]
+    [env.SWITCHBOARD_PASSWORD, undefined, env.SWITCHBOARD_OWNER_EMAIL],
+    [undefined, env.DATABASE_URL, env.SWITCHBOARD_OWNER_EMAIL],
+    [env.SWITCHBOARD_PASSWORD, env.DATABASE_URL, undefined]
   ]) {
-    for (const [i, value] of [password, url].entries()) {
+    for (const [i, value] of [password, url, owner].entries()) {
       if (value === undefined) delete process.env[keys[i]]
       else process.env[keys[i]] = value
     }
     for (const [fn, path, method] of [
       [login, 'login', 'POST'],
       [logout, 'logout', 'POST'],
+      [health, 'health', 'GET'],
       [workspace, 'workspace', 'GET']
     ]) {
       const response = await fn.fetch(request('/api/' + path, { method }))

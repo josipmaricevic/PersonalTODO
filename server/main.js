@@ -4,12 +4,16 @@ import { resolve } from 'node:path'
 import { Store } from './store.js'
 import { createApp } from './http.js'
 import { demoWorkspace } from './demo.js'
+import { ownerAddress } from './owner.js'
 process.umask(0o077)
 const demo = process.argv.includes('--demo'),
   port = Number(process.env.PORT || (demo ? 4174 : 4173)),
   host = process.env.HOST || '127.0.0.1',
   origin = process.env.SWITCHBOARD_ORIGIN || '',
-  password = process.env.SWITCHBOARD_PASSWORD || ''
+  password = process.env.SWITCHBOARD_PASSWORD || '',
+  ownerEmail = process.env.SWITCHBOARD_OWNER_EMAIL || ''
+if ((password || ownerEmail) && (!ownerAddress(ownerEmail) || !password.trim()))
+  throw Error('Set both SWITCHBOARD_OWNER_EMAIL and SWITCHBOARD_PASSWORD to enable local sign-in.')
 if (!['127.0.0.1', '::1', 'localhost'].includes(host) && !(origin.startsWith('https://') && password))
   throw Error(
     'For remote access, configure HTTPS SWITCHBOARD_ORIGIN and SWITCHBOARD_PASSWORD, or deploy on Vercel.'
@@ -27,7 +31,7 @@ const initial = () => {
   return w
 }
 const store = new Store(file, demo ? demoWorkspace : initial),
-  server = createApp({ store, origin: origin || undefined, password, demo })
+  server = createApp({ store, origin: origin || undefined, password, ownerEmail, demo })
 server.on('error', (e) => {
   console.error('Could not start Switchboard:', e.message)
   store.close()

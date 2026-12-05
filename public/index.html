@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="/style.css" />
     <link rel="stylesheet" href="/features/finance.css" />
     <link rel="stylesheet" href="/features/work.css" />
+    <link rel="stylesheet" href="/features/health.css" />
     <link rel="stylesheet" href="/instrument.css" />
     <script type="module" src="/app.js"></script>
   </head>
@@ -20,6 +21,15 @@
         <h1 id="gate-title">Opening your workspace…</h1>
         <p id="gate-msg" role="status"></p>
         <form id="login" hidden>
+          <label
+            >Owner email<input
+              name="email"
+              type="email"
+              autocomplete="username"
+              autocapitalize="none"
+              spellcheck="false"
+              required
+          /></label>
           <label
             >Workspace password<input
               name="password"
@@ -107,7 +117,11 @@
             ><span class="shell-tools"
               ><button data-global="settings">Workspace settings</button
               ><button data-global="notifications">Reminder settings</button
-              ><button data-global="backup">Export backup</button
+              ><button
+                data-global="backup"
+                title="Export planner data as JSON. Health records are stored separately."
+              >
+                Export planner JSON</button
               ><button data-global="logout" hidden>Sign out</button></span
             ></span
           >

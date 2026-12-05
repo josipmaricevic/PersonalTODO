@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="theme-color" content="#101b25" />
+    <title>Original report · Switchboard</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/original.css" />
+    <script type="module" src="/original.js"></script>
+  </head>
+  <body>
+    <header><span>Switchboard</span><a href="/#health">← Back to Health</a></header>
+    <main id="reader" data-reader-state="loading">
+      <div class="heading">
+        <div>
+          <p class="eyebrow">Health archive</p>
+          <h1>Original report</h1>
+        </div>
+        <a id="download-original" class="button" download hidden>Download original</a>
+      </div>
+      <p id="reader-status" role="status">Opening your private original…</p>
+      <form id="document-lock" hidden autocomplete="off">
+        <label
+          >Document password
+          <input
+            type="password"
+            id="document-password"
+            autocomplete="off"
+            maxlength="1024"
+            required /></label
+        ><button>Unlock PDF</button>
+      </form>
+      <button id="retry" hidden>Try again</button>
+      <nav id="controls" aria-label="Document controls" hidden>
+        <div id="pagination">
+          <button id="previous-page" aria-label="Previous page">←</button
+          ><span id="page-count" aria-live="polite"></span
+          ><button id="next-page" aria-label="Next page">→</button>
+        </div>
+        <label
+          >Zoom
+          <select id="zoom">
+            <option value="fit">Fit width</option>
+            <option value="1">100%</option>
+            <option value="1.5">150%</option>
+            <option value="2">200%</option>
+          </select></label
+        >
+        <button id="text-toggle" aria-pressed="false" aria-controls="text-panel">Page text</button>
+      </nav>
+      <section id="text-panel" hidden aria-label="Selectable page text">
+        <h2>Page text</h2>
+        <p>Text follows the order stored in the PDF. Check table columns against the original.</p>
+        <pre id="page-text"></pre>
+      </section>
+      <section id="sheet-frame" hidden aria-label="Original document"><div id="sheet"></div></section>
+      <noscript>Enable JavaScript to view this private original.</noscript>
+    </main>
+  </body>
+</html>

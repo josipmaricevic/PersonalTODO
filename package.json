@@ -19,7 +19,8 @@
     "format:check": "prettier --check public server api e2e scripts tests"
   },
   "dependencies": {
-    "@neondatabase/serverless": "1.2.2"
+    "@neondatabase/serverless": "1.2.2",
+    "pdfjs-dist": "6.5.438"
   },
   "devDependencies": {
     "pg": "8.23.1",
