@@ -95,6 +95,14 @@ export function saveTask(draft, values, areas) {
     remindAt,
     projectId
   }
+  if (previous?.monthlySourceId) task.monthlySourceId = previous.monthlySourceId
+  else if (values.repeat === 'monthly' || (values.repeat === undefined && previous?.repeatThrough)) {
+    if (!task.due) throw Error('Choose a due date for the monthly task.')
+    const first = task.due.slice(0, 7)
+    const last = previous?.repeatThrough || previous?.pausedThrough || ''
+    task.repeatThrough = last > first ? last : first
+  } else if (previous?.repeatThrough || previous?.pausedThrough)
+    task.pausedThrough = previous.repeatThrough || previous.pausedThrough
   if (previous?.projectId && previous.projectId !== projectId) {
     const old = draft.projects.find((p) => p.id === previous.projectId)
     if (old?.nextTaskId === task.id) old.nextTaskId = ''
@@ -268,6 +276,7 @@ export function createWork(app) {
     area: t.area || (app.area && app.area !== 'All' ? app.area : 'Unsorted'),
     context: t.context || context,
     due: t.due || '',
+    repeat: t.repeatThrough ? 'monthly' : '',
     minutes: t.minutes || '',
     reminder: reminderWallTime(t.remindAt),
     projectId: t.projectId || ''
@@ -290,12 +299,26 @@ export function createWork(app) {
   }
   function taskForm(mode, v) {
     const capture = mode === 'capture'
+    const sourceId = !capture && getTask(edit?.id)?.monthlySourceId
+    const repeatControl = sourceId
+      ? button('edit-task', 'Edit monthly schedule', sourceId, 'sd-inline')
+      : select(
+          'repeat',
+          'Repeat',
+          options(
+            [
+              ['', 'Does not repeat'],
+              ['monthly', 'Monthly on the due day']
+            ],
+            v.repeat
+          )
+        )
     const projects = app.data.projects
       .filter((p) => !closed(p) || p.id === v.projectId)
       .map((p) => [p.id, p.title])
     return `<form class="work-form" data-work-form="${mode}"><div class="sd-sectionhead"><h2>${capture ? 'Capture a task' : 'Edit task'}</h2><button type="button" class="sd-iconbtn" ${capture ? 'data-global="capture"' : attrs('cancel')} aria-label="${capture ? 'Close capture' : 'Close task editor'}">${icon('x')}</button></div>
       ${input('title', 'What needs doing?', 'text', v.title, `id="${capture ? 'sd-new' : 'work-title'}" maxlength="120" required autocomplete="off" placeholder="e.g. Book the inspection before the trip"`)}
-      <div class="work-fields">${select('area', 'Area', areaOpts(v.area))}${select('context', 'Context', ctxOpts(v.context))}${input('due', 'Due date', 'date', v.due)}</div>
+      <div class="work-fields">${select('area', 'Area', areaOpts(v.area))}${select('context', 'Context', ctxOpts(v.context))}${input('due', 'Due date', 'date', v.due)}${repeatControl}</div>
       <details class="work-options" ${!capture || v.more ? 'open' : ''}><summary>Estimate, reminder and project</summary><div class="work-fields">${input('minutes', 'Estimate (minutes)', 'number', v.minutes, 'min="0" max="10080" step="1" placeholder="Optional"')}${input('reminder', 'Remind me (Zagreb time)', 'datetime-local', v.reminder)}${select('projectId', 'Project', options([['', 'No project'], ...projects], v.projectId))}</div><p class="sf-footnote">Reminders appear while Dretva is open.</p></details>
       <p class="sd-err" data-work-error role="alert"></p><div class="work-actions"><button class="sd-primary" type="submit" ${attrs('save-task')}>${capture ? 'Add task' : 'Save task'}</button>${capture ? '' : button('cancel', 'Cancel', '', 'sd-inline')}</div></form>`
   }
@@ -320,9 +343,10 @@ export function createWork(app) {
   const editTaskTitle = (t) =>
     `<button type="button" class="sd-row-title work-title" ${attrs('edit-task', t.id)} aria-label="Edit ${esc(t.title)}">${esc(t.title)}</button>`
   const reminderText = (t) => {
-    if (!t.remindAt) return ''
+    const repeat = t.repeatThrough || t.monthlySourceId ? ' · Monthly' : ''
+    if (!t.remindAt) return repeat
     const wall = reminderWallTime(t.remindAt)
-    return ` · Reminder ${esc(shortDate(wall.slice(0, 10)))} ${esc(wall.slice(11))}`
+    return repeat + ` · Reminder ${esc(shortDate(wall.slice(0, 10)))} ${esc(wall.slice(11))}`
   }
   const billDate = (d) =>
     d.slice(0, 4) === app.today().slice(0, 4)

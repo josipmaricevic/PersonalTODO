@@ -2,6 +2,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { ownerAddress } from './owner.js'
 import { validate } from './model.js'
 import { healthApi } from './health.js'
+import { readWorkspace } from './monthly-tasks.js'
 const hash = (v) => createHash('sha256').update(v).digest('hex')
 export const MAX_BODY = 3_800_000
 const hours = 12
@@ -78,7 +79,8 @@ export async function api(
   if (path !== '/api/workspace') return json({ error: 'Unknown API route.' }, 404)
   if (method === 'HEAD')
     return new Response(null, { status: 204, headers: { 'cache-control': 'private, no-store' } })
-  if (method === 'GET') return json({ ...(await store.read()), demo, authenticated: Boolean(password) })
+  if (method === 'GET')
+    return json({ ...(await readWorkspace(store)), demo, authenticated: Boolean(password) })
   if (method !== 'PUT') return json({ error: 'Method not allowed.' }, 405, { allow: 'GET, HEAD, PUT' })
   let payload
   try {

@@ -1,4 +1,5 @@
 import { validDate } from '../public/lib/dates.js'
+export const MAX_TASKS = 30000
 export function emptyWorkspace() {
   return {
     schemaVersion: 1,
@@ -76,7 +77,8 @@ export function validate(w) {
       remindAt: maybe(timestamp),
       projectId: maybe(id)
     },
-    'task'
+    'task',
+    MAX_TASKS
   )
   records(
     w.projects,
@@ -91,6 +93,20 @@ export function validate(w) {
     },
     'project'
   )
+  for (const task of w.tasks) {
+    if (task.pausedThrough !== undefined)
+      check(month(task.pausedThrough) && !task.repeatThrough, 'Invalid paused monthly task')
+    if (task.repeatThrough !== undefined)
+      check(
+        month(task.repeatThrough) &&
+          date(task.due) &&
+          task.repeatThrough >= task.due.slice(0, 7) &&
+          !task.monthlySourceId,
+        'Invalid monthly task schedule'
+      )
+    if (task.monthlySourceId !== undefined)
+      check(id(task.monthlySourceId), 'Invalid monthly task source')
+  }
   records(
     w.bills,
     {

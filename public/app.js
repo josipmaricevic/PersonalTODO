@@ -582,6 +582,7 @@ setInterval(() => {
   if (d !== day) {
     day = d
     render()
+    void refreshOnFocus()
   }
   checkReminders()
 }, 15000)
