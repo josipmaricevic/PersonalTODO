@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <link rel="icon" href="/icon.svg" />
+    <link rel="stylesheet" href="/original.css" />
+    <title>Import matched PDFs · Dretva</title>
+    <script type="module" src="/bill-import.js"></script>
+  </head>
+  <body>
+    <header><span>Dretva</span><a href="/#bills">← Back to Bills</a></header>
+    <main id="reader">
+      <h1>Import matched PDFs</h1>
+      <p>
+        Choose a prepared Dretva bill package to review its matches. Uploading originals leaves payment
+        dates and amounts unchanged.
+      </p>
+      <label>Bill package <input type="file" id="package" accept=".dretva" /></label>
+      <p role="status" id="status">No file selected.</p>
+      <ol id="matches"></ol>
+      <button type="button" id="attach" hidden>Attach originals</button>
+    </main>
+  </body>
+</html>

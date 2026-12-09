@@ -134,6 +134,45 @@ try {
   assert.match(await billReader.locator('#page-count').innerText(), /2 of 2|2 \/ 2/)
   assert(await billReader.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
   await billReader.close()
+  const bulk = await ctx.newPage()
+  await bulk.goto(base + '/bill-import.html')
+  const template = db.read().data.bills.find((b) => b.title === 'Internet test')
+  const sample = exampleLabPdf()
+  const sha = (await import('node:crypto')).createHash('sha256').update(sample).digest('hex')
+  const month = template.startMonth
+  const destinationMonth = month.endsWith('-12')
+    ? Number(month.slice(0, 4)) + 1 + '-01'
+    : month.slice(0, 5) + String(Number(month.slice(5)) + 1).padStart(2, '0')
+  const entry = {
+    id: template.id,
+    title: template.title,
+    day: template.day,
+    cents: template.cents,
+    area: template.area,
+    sha
+  }
+  const before = await db.listBillOriginals()
+  const pack = {
+    format: 'dretva-bill-originals-v1',
+    files: [{ sha, base64: sample.toString('base64') }],
+    rows: [
+      { ...entry, month },
+      { ...entry, month: destinationMonth }
+    ]
+  }
+  await bulk.getByLabel('Bill package').setInputFiles({
+    name: 'sample.dretva',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(pack))
+  })
+  await bulk.getByText('1 PDF matched to 2 payments. Nothing has been uploaded.').waitFor()
+  assert.deepEqual(await db.listBillOriginals(), before)
+  await bulk.getByRole('button', { name: 'Attach originals' }).click()
+  await bulk.getByText('2 payment links verified. Your originals are available in Bills.').waitFor()
+  assert.deepEqual(Buffer.from(await db.billOriginal(template.id, destinationMonth)), sample)
+  await bulk.close()
+  await page.reload()
+  await originalBill.waitFor()
   await tab('worth')
   await click('fin-reveal')
   await waitForText('#sd-body', '745,000')

@@ -62,3 +62,5 @@ Reminders fire while the app is open. An optional system notification keeps task
 ### Original bill PDFs
 
 In **Bills**, open the payment’s register month and select **View original PDF** under its name. For a payment without an original, choose **Attach PDF** (up to 3 MiB). Each link belongs to one payment month. If a statement covers several instalments, the same file can be attached to each one and is stored once. Paid entries keep their links. Hosted originals require the owner’s session on each device. The viewer supports paging, zoom and downloading the original bytes.
+
+For several originals that have already been matched, select **Import matched PDFs** in Bills. Choose the private `.dretva` package and review its payment list. **Attach originals** checks the live matches again, attaches each PDF and verifies the returned bytes. Repeating an import is safe. A different existing PDF is never replaced. Packages contain private documents and belong outside source control.
