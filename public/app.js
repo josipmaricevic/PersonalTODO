@@ -32,6 +32,8 @@ const api = (path, method = 'GET', body) =>
     credentials: 'same-origin',
     body: body === undefined ? undefined : JSON.stringify(body)
   })
+const originalKeys = (rows = []) => new Set(rows.map((r) => r.billId + '|' + r.month))
+let billOriginals = new Set()
 let data = null,
   revision = 0,
   active = tabs.some((t) => t[0] === location.hash.slice(1)) ? location.hash.slice(1) : 'desk',
@@ -49,6 +51,10 @@ try {
   delivered = new Set(JSON.parse(sessionStorage.getItem('switchboard:reminders') || '[]'))
 } catch {}
 const app = {
+  get billOriginals() {
+    return billOriginals
+  },
+  reload: () => load(),
   get data() {
     return data
   },
@@ -202,6 +208,7 @@ function gateMessage(title, message, login = false) {
   sessionEpoch++
   section().leave?.()
   data = null
+  billOriginals = new Set()
   revision = 0
   area = 'All'
   brief = false
@@ -242,6 +249,7 @@ async function load(initial = false) {
   }
   const result = await r.json()
   if (epoch !== sessionEpoch) return false
+  billOriginals = originalKeys(result.billOriginals)
   data = result.data
   revision = result.revision
   auth = result.authenticated
@@ -387,6 +395,7 @@ async function refreshOnFocus() {
         notice('Changes on another device. Finish your current edit or use Refresh workspace.')
         return
       }
+      billOriginals = originalKeys(latest.billOriginals)
       data = latest.data
       revision = latest.revision
       render()

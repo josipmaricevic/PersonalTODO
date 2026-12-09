@@ -282,3 +282,15 @@ test('two separate snapshots on the same day stay selectable', async () => {
   await button('reveal')
   assert.match(f.render('worth'), /€6299.95/)
 })
+
+test('original PDF link stays with its specific occurrence, including after payment', async () => {
+  const { app, f, button, select } = desk({ ...blank(), bills: [rent] }, '2024-01-01')
+  app.billOriginals = new Set(['rent|2023-12'])
+  const link = 'original.html?billId=rent&amp;month=2023-12'
+  assert.ok(f.render('bills').includes(link))
+  assert.ok(!f.render('bills').includes('original.html?billId=rent&amp;month=2024-01'))
+  await button('pay', { id: 'rent', month: '2023-12' })
+  await select('month', '2023-12')
+  assert.ok(f.render('bills').includes(link))
+  assert.match(f.render('bills'), /View original PDF/)
+})

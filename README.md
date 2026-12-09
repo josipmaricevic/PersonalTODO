@@ -58,3 +58,7 @@ The browser suite uses a disposable database. To use an installed Chromium brows
 ## Boundaries
 
 Reminders fire while the app is open. An optional system notification keeps task details off the lock screen. Closed-app push and scheduled emails are future work. Workspaces and snapshots are manual records. The app does not fetch valuations or move money. The hosted app accepts one configured email and password. There is no signup. The planner uses an optimistic whole-workspace save. Health records have separate revisions and original files. See the [implementation handoff](docs/handoff.md) for extension points.
+
+### Original bill PDFs
+
+In **Bills**, open the payment’s register month and select **View original PDF** under its name. For a payment without an original, choose **Attach PDF** (up to 3 MiB). Each link belongs to one payment month. If a statement covers several instalments, the same file can be attached to each one and is stored once. Paid entries keep their links. Hosted originals require the owner’s session on each device. The viewer supports paging, zoom and downloading the original bytes.

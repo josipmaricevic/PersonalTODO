@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { ownerAddress } from './owner.js'
 import { validate } from './model.js'
+import { billOriginalApi, hasOccurrence } from './bill-original.js'
 import { healthApi } from './health.js'
 import { readWorkspace } from './monthly-tasks.js'
 const hash = (v) => createHash('sha256').update(v).digest('hex')
@@ -75,12 +76,18 @@ export async function api(
   }
   if (password && (!tokenHash || !(await store.hasSession(tokenHash, now))))
     return json({ error: 'Sign in to your workspace.' }, 401)
+  if (path === '/api/bill-original') return billOriginalApi(request, store, json)
   if (path === '/api/health') return healthApi(request, store, json, MAX_BODY)
   if (path !== '/api/workspace') return json({ error: 'Unknown API route.' }, 404)
   if (method === 'HEAD')
     return new Response(null, { status: 204, headers: { 'cache-control': 'private, no-store' } })
   if (method === 'GET')
-    return json({ ...(await readWorkspace(store)), demo, authenticated: Boolean(password) })
+    return json({
+      ...(await readWorkspace(store)),
+      billOriginals: await store.listBillOriginals(),
+      demo,
+      authenticated: Boolean(password)
+    })
   if (method !== 'PUT') return json({ error: 'Method not allowed.' }, 405, { allow: 'GET, HEAD, PUT' })
   let payload
   try {
@@ -98,6 +105,14 @@ export async function api(
   } catch (error) {
     return json({ error: error.message }, 422)
   }
+  if ((await store.listBillOriginals()).some((r) => !hasOccurrence(payload.data, r.billId, r.month)))
+    return json(
+      {
+        error:
+          'Keep the payment months that have original PDFs. End the schedule after the last attached payment.'
+      },
+      422
+    )
   const updated = await store.write(payload.revision, payload.data)
   return updated
     ? json({ revision: updated.revision })

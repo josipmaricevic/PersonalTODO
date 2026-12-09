@@ -1,6 +1,19 @@
 const $ = (id) => document.getElementById(id)
-const id = new URLSearchParams(location.search).get('id') || ''
-const source = '/api/health?' + new URLSearchParams({ id, original: '1' })
+const params = new URLSearchParams(location.search)
+const isBill = params.has('billId')
+const section = isBill ? 'Bills' : 'Health'
+const id = params.get(isBill ? 'billId' : 'id') || ''
+const month = params.get('month') || ''
+const source = isBill
+  ? '/api/bill-original?' + new URLSearchParams({ billId: id, month })
+  : '/api/health?' + new URLSearchParams({ id, original: '1' })
+if (isBill) {
+  document.title = 'Original bill · Dretva'
+  $('reader-back').href = '/#bills'
+  $('reader-back').textContent = '← Back to Bills'
+  $('reader-archive').textContent = 'Bills'
+  $('reader-heading').textContent = 'Original bill'
+}
 const vendor = new URL('/vendor/pdfjs/', location.origin).href
 const limit = 3 * 1024 * 1024,
   maxRaster = 8_000_000
@@ -85,7 +98,7 @@ function timeLimit(ms) {
   )
 }
 function signedOut() {
-  fail('Your session has ended. Return to Health and sign in to open this original.')
+  fail(`Your session has ended. Return to ${section} and sign in to open this original.`)
 }
 function zoomScale(width) {
   return $('zoom').value === 'fit'
@@ -270,8 +283,12 @@ async function boundedBytes(response) {
 }
 async function openOriginal() {
   clear()
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(id))
-    return fail('This link is incomplete. Return to Health and reopen the original.')
+  if (
+    !(isBill
+      ? /^[a-zA-Z0-9][a-zA-Z0-9:_@.-]{0,159}$/.test(id) && /^\d{4}-(0[1-9]|1[0-2])$/.test(month)
+      : /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(id))
+  )
+    return fail(`This link is incomplete. Return to ${section} and reopen the original.`)
   const token = generation
   status('Opening your private original…', 'loading')
   controller = new AbortController()
@@ -286,7 +303,9 @@ async function openOriginal() {
     if (token !== generation) return
     if (response.status === 401 || response.status === 403) return signedOut()
     if (response.status === 404)
-      return fail('The original is missing or has been removed. Return to Health to check the report.')
+      return fail(
+        `The original is missing or has been removed. Return to ${section} to check the entry.`
+      )
     if (!response.ok) throw Error()
     verified = true
     enableDownload()

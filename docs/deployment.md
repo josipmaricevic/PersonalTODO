@@ -27,7 +27,7 @@ Local development uses SQLite and binds to loopback by default. Local sessions w
 
 ## Backup and recovery
 
-Use **Export planner JSON** for a copy of the planner. It excludes Health records and original files. It includes reflections and financial values even when amounts are masked on screen. Store it privately. Browser masking is a viewing preference.
+Use **Export planner JSON** for a copy of the planner. It excludes Health records, bill-to-PDF links and original files. Bill PDFs and their payment-month links are in the same private database as the workspace and are included in database backups. It includes reflections and financial values even when amounts are masked on screen. Store it privately. Browser masking is a viewing preference.
 
 For local SQLite, `npm run backup -- /path/to/new-file.sqlite` creates a consistent database backup including Health records and original files. To recover a SQLite backup, stop the app, put the backup into a **new data directory** as `personal.sqlite`, then launch with `SWITCHBOARD_DATA_DIR=/path/to/new-directory npm start`. This avoids mixing the recovered database with write-ahead logs from a different one.
 

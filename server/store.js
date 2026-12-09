@@ -25,6 +25,8 @@ export class Store {
       id TEXT PRIMARY KEY NOT NULL, revision INTEGER NOT NULL, document TEXT NOT NULL,
       original TEXT, content BLOB, CHECK ((original IS NULL) = (content IS NULL))
     )`)
+    this.db.exec(`CREATE TABLE IF NOT EXISTS bill_pdfs(digest TEXT PRIMARY KEY, content BLOB NOT NULL);
+      CREATE TABLE IF NOT EXISTS bill_originals(bill_id TEXT NOT NULL, month TEXT NOT NULL, digest TEXT NOT NULL REFERENCES bill_pdfs(digest), PRIMARY KEY(bill_id,month))`)
     if (!this.db.prepare('SELECT 1 FROM workspace WHERE id=1').get())
       this.db
         .prepare('INSERT OR IGNORE INTO workspace VALUES(1,1,?)')
@@ -40,6 +42,42 @@ export class Store {
       .prepare('UPDATE workspace SET revision=revision+1,document=? WHERE id=1 AND revision=?')
       .run(JSON.stringify(data), revision)
     return result.changes ? { revision: revision + 1, data } : null
+  }
+  listBillOriginals() {
+    return this.db.prepare('SELECT bill_id AS billId,month FROM bill_originals').all()
+  }
+  billOriginal(id, month) {
+    return this.db
+      .prepare(
+        'SELECT content FROM bill_originals JOIN bill_pdfs USING(digest) WHERE bill_id=? AND month=?'
+      )
+      .get(id, month)?.content
+  }
+  attachBillOriginal(revision, id, month, digest, bytes) {
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const current = this.db
+        .prepare('SELECT digest FROM bill_originals WHERE bill_id=? AND month=?')
+        .get(id, month)
+      let ok = current?.digest === digest
+      if (
+        !current &&
+        this.db
+          .prepare('UPDATE workspace SET revision=revision+1 WHERE id=1 AND revision=?')
+          .run(revision).changes
+      ) {
+        this.db
+          .prepare('INSERT INTO bill_pdfs VALUES(?,?) ON CONFLICT(digest) DO NOTHING')
+          .run(digest, bytes)
+        this.db.prepare('INSERT INTO bill_originals VALUES(?,?,?)').run(id, month, digest)
+        ok = true
+      }
+      this.db.exec('COMMIT')
+      return ok
+    } catch (e) {
+      this.db.exec('ROLLBACK')
+      throw e
+    }
   }
   listHealth() {
     return this.db

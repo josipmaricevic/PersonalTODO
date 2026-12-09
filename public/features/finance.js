@@ -123,6 +123,45 @@ export function createFinance(app) {
     `<div class="fin-form-footer">${button('cancel', 'Cancel')}${button(save, label, 'sd-primary', busy ? 'disabled' : '')}</div>`
   const activeBills = () => app.data.bills
 
+  function originalControl(row) {
+    const query = new URLSearchParams({ billId: row.billId, month: row.month }).toString()
+    const label = esc(row.title + ' for ' + monthLabel(row.month))
+    if (app.billOriginals?.has(row.billId + '|' + row.month))
+      return `<a class="fin-original" href="/original.html?${esc(query)}" target="_blank" rel="noopener" aria-label="View original PDF for ${label}">View original PDF</a>`
+    return `<label class="fin-original fin-attach"><input type="file" accept="application/pdf,.pdf" data-do="fin-attach" ${ids(row.billId)} data-month="${esc(row.month)}" aria-label="Attach PDF for ${label}">Attach PDF</label>`
+  }
+
+  async function attachOriginal(target) {
+    const file = target.files?.[0]
+    if (!file) return
+    if (file.size > 3 * 1024 * 1024) {
+      target.value = ''
+      return app.notice('Choose a PDF of 3 MiB or less.')
+    }
+    const query = new URLSearchParams({ billId: target.dataset.id, month: target.dataset.month })
+    target.disabled = true
+    app.notice('Saving original PDF…')
+    try {
+      const response = await fetch('/api/bill-original?' + query, {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'content-type': 'application/pdf' },
+        body: file
+      })
+      if (response.status === 401) return app.sessionExpired()
+      if (!response.ok) throw Error((await response.json()).error || 'Could not save this PDF.')
+      if (await app.reload()) app.notice('Original PDF attached.')
+    } catch (e) {
+      app.notice(
+        e instanceof TypeError ? 'Connection unavailable. Refresh Bills before retrying.' : e.message
+      )
+    } finally {
+      target.disabled = false
+      target.value = ''
+    }
+  }
+
   function billRow(row) {
     const id = ids(row.billId) + ' data-month="' + esc(row.month) + '"'
     const status = row.paidAt
@@ -137,7 +176,7 @@ export function createFinance(app) {
       : row.month !== currentMonth()
         ? 'Due ' + fullDate(row.due)
         : 'Monthly'
-    return `<div class="sf-billrow"><time datetime="${esc(row.due)}"><strong>${row.due.slice(-2)}</strong>${esc(fmt(row.due, { month: 'short' }).toUpperCase())}</time><div><strong class="sd-row-title">${esc(row.title)}</strong><span class="sd-sub">${esc(row.area)} · ${esc(detail)}</span></div><span class="sf-bstatus ${row.paidAt ? 'paid' : status === 'Overdue' ? 'fin-overdue' : status === 'Due today' ? 'due' : ''}">${status}</span><b>${money(row.cents)}</b>${button(row.paidAt ? 'reopen' : 'pay', row.paidAt ? 'Reopen' : 'Mark paid', 'sd-rowact', id + ' aria-label="' + esc((row.paidAt ? 'Reopen ' : 'Mark paid ') + row.title + ' for ' + monthLabel(row.month)) + '"')}</div>`
+    return `<div class="sf-billrow"><time datetime="${esc(row.due)}"><strong>${row.due.slice(-2)}</strong>${esc(fmt(row.due, { month: 'short' }).toUpperCase())}</time><div><strong class="sd-row-title">${esc(row.title)}</strong><span class="sd-sub">${esc(row.area)} · ${esc(detail)}</span>${originalControl(row)}</div><span class="sf-bstatus ${row.paidAt ? 'paid' : status === 'Overdue' ? 'fin-overdue' : status === 'Due today' ? 'due' : ''}">${status}</span><b>${money(row.cents)}</b>${button(row.paidAt ? 'reopen' : 'pay', row.paidAt ? 'Reopen' : 'Mark paid', 'sd-rowact', id + ' aria-label="' + esc((row.paidAt ? 'Reopen ' : 'Mark paid ') + row.title + ' for ' + monthLabel(row.month)) + '"')}</div>`
   }
 
   function billsView() {
@@ -524,6 +563,8 @@ export function createFinance(app) {
   }
   function change(target) {
     switch (target.dataset.do) {
+      case 'fin-attach':
+        return attachOriginal(target)
       case 'fin-field':
         return input(target)
       case 'fin-month':

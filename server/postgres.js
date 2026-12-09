@@ -21,6 +21,8 @@ export class PostgresStore {
             id text PRIMARY KEY, revision integer NOT NULL, document jsonb NOT NULL,
             original jsonb, content bytea, CHECK ((original IS NULL) = (content IS NULL))
           )`,
+          s`CREATE TABLE IF NOT EXISTS switchboard_bill_pdfs(digest text PRIMARY KEY, content bytea NOT NULL)`,
+          s`CREATE TABLE IF NOT EXISTS switchboard_bill_originals(bill_id text NOT NULL, month text NOT NULL, digest text NOT NULL REFERENCES switchboard_bill_pdfs(digest) DEFERRABLE INITIALLY DEFERRED, PRIMARY KEY(bill_id,month))`,
           s`CREATE TABLE IF NOT EXISTS switchboard_sessions (token text PRIMARY KEY, expires bigint NOT NULL)`,
           s`CREATE TABLE IF NOT EXISTS switchboard_login_limits (client text PRIMARY KEY, bucket bigint NOT NULL, hits integer NOT NULL)`,
           s`INSERT INTO switchboard_workspace VALUES (1,1,${JSON.stringify(emptyWorkspace())}::jsonb) ON CONFLICT (id) DO NOTHING`
@@ -42,6 +44,36 @@ export class PostgresStore {
     const [r] = await this
       .sql`UPDATE switchboard_workspace SET revision=revision+1,document=${JSON.stringify(data)}::jsonb WHERE id=1 AND revision=${rev} RETURNING revision`
     return r || null
+  }
+  async listBillOriginals() {
+    await this.init()
+    return this.sql`SELECT bill_id AS "billId",month FROM switchboard_bill_originals`
+  }
+  async billOriginal(id, month) {
+    await this.init()
+    const [row] = await this
+      .sql`SELECT encode(content,'base64') AS content FROM switchboard_bill_originals JOIN switchboard_bill_pdfs USING(digest) WHERE bill_id=${id} AND month=${month}`
+    return row && Buffer.from(row.content, 'base64')
+  }
+  async attachBillOriginal(revision, id, month, digest, bytes) {
+    await this.init()
+    const s = this.sql
+    // Lock the revision before linking. Never retain a rejected upload or overwrite an original.
+    const rows = await s`WITH current AS (
+        SELECT id FROM switchboard_workspace WHERE id=1 AND revision=${revision} FOR UPDATE
+      ), linked AS (
+        INSERT INTO switchboard_bill_originals(bill_id,month,digest) SELECT ${id},${month},${digest} FROM current
+        ON CONFLICT (bill_id,month) DO NOTHING RETURNING digest
+      ), stored AS (
+        INSERT INTO switchboard_bill_pdfs(digest,content) SELECT digest,decode(${bytes.toString('base64')},'base64') FROM linked
+        ON CONFLICT(digest) DO NOTHING
+      ) UPDATE switchboard_workspace SET revision=revision+1 WHERE id=1 AND EXISTS(SELECT 1 FROM linked) RETURNING revision`
+    if (rows.length) return true
+    return (
+      (
+        await s`SELECT 1 FROM switchboard_bill_originals WHERE bill_id=${id} AND month=${month} AND digest=${digest}`
+      ).length > 0
+    )
   }
   async listHealth() {
     await this.init()

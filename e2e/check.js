@@ -3,6 +3,7 @@ import { mkdtemp, rm, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { once } from 'node:events'
+import { exampleLabPdf } from './lab-pdf.js'
 import { checkHealth } from './health.js'
 import { chromium } from 'playwright'
 import { createApp } from '../server/http.js'
@@ -114,6 +115,25 @@ try {
   await bill.getByRole('button', { name: /paid/i }).click()
   await waitForText('#sd-notetext', 'recorded')
   assert.equal(db.read().data.payments.length, 1)
+  await bill
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'sample.pdf', mimeType: 'application/pdf', buffer: exampleLabPdf() })
+  await bill.getByRole('link', { name: /View original PDF/ }).waitFor()
+  await page.reload()
+  const originalBill = bill.getByRole('link', { name: /View original PDF/ })
+  const [billReader] = await Promise.all([ctx.waitForEvent('page'), originalBill.click()])
+  await billReader.locator('[data-reader-ready="pdf"]').waitFor()
+  assert.equal(await billReader.title(), 'Original bill · Dretva')
+  assert.equal(
+    await billReader.getByRole('link', { name: 'Back to Bills', exact: false }).getAttribute('href'),
+    '/#bills'
+  )
+  await billReader.setViewportSize({ width: 390, height: 844 })
+  await billReader.getByRole('button', { name: 'Next page' }).click()
+  await billReader.locator('[data-reader-ready="pdf"]').waitFor()
+  assert.match(await billReader.locator('#page-count').innerText(), /2 of 2|2 \/ 2/)
+  assert(await billReader.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+  await billReader.close()
   await tab('worth')
   await click('fin-reveal')
   await waitForText('#sd-body', '745,000')
