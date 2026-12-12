@@ -1,4 +1,12 @@
 import { addDays, fmt, validDate } from '../lib/dates.js'
+import {
+  canUndo,
+  finishRoutine,
+  latestCompletions,
+  opensOn,
+  undoRoutine,
+  validRoutine
+} from '../lib/routines.js'
 import { openOccurrences, recordPayment } from './finance.js'
 
 const contexts = {
@@ -72,6 +80,7 @@ export function reminderInstant(wall) {
 
 export function saveTask(draft, values, areas) {
   const previous = draft.tasks.find((x) => x.id === values.id)
+  if (previous?.routineId) throw Error('Edit the current routine instead of its history.')
   const minutes = Number(values.minutes ?? 0),
     projectId = clean(values.projectId),
     remindAt = clean(values.remindAt)
@@ -94,6 +103,16 @@ export function saveTask(draft, values, areas) {
     doneAt: previous?.doneAt || '',
     remindAt,
     projectId
+  }
+  if (values.repeat === 'weeks' || (values.repeat === undefined && previous?.repeatWeeks)) {
+    task.repeatWeeks = Number(values.repeatWeeks ?? previous?.repeatWeeks)
+    const maximum = values.maxWeeks ?? previous?.maxWeeks
+    task.maxWeeks = maximum === '' || maximum === undefined ? task.repeatWeeks : Number(maximum)
+    if (!task.due) throw Error('Choose a due date for the first occurrence.')
+    if (previous?.monthlySourceId || !validRoutine(task))
+      throw Error(
+        'Use an open task and 1–104 whole weeks. The maximum cannot be shorter than the interval.'
+      )
   }
   if (previous?.monthlySourceId) task.monthlySourceId = previous.monthlySourceId
   else if (values.repeat === 'monthly' || (values.repeat === undefined && previous?.repeatThrough)) {
@@ -159,8 +178,18 @@ export function saveProject(draft, values, areas, newTask, makeId = () => crypto
   }
   return p
 }
-export function setTaskComplete(draft, id, date) {
-  find(draft.tasks, id, 'task').doneAt = dateField(date, 'completion date')
+export function setTaskComplete(draft, id, date, makeId = () => crypto.randomUUID()) {
+  const task = find(draft.tasks, id, 'task')
+  const day = dateField(date, 'completion date')
+  if (task.routineId) {
+    if (day) throw Error('This occurrence is already complete.')
+    return undoRoutine(draft.tasks, task)
+  }
+  if (task.repeatWeeks) {
+    if (day) finishRoutine(draft.tasks, task, day, makeId)
+    return
+  }
+  task.doneAt = day
 }
 export function setReply(draft, id, date) {
   const p = find(draft.projects, id, 'project')
@@ -212,14 +241,23 @@ export function deskModel(data, today, selectedArea = 'All', context = 'desk') {
     ...upcomingBills.map((b) => ({ ...b, kind: 'bill' })),
     ...waiting.filter((p) => p.followUp).map((p) => ({ ...p, kind: 'reply', due: p.followUp }))
   ].sort(dueOrder)
+  const week = events.map((e) => {
+    const opens = opensOn(e)
+    return opens >= today && opens < e.due ? { ...e, due: opens, deadline: e.due } : e
+  })
   return {
-    attention: events.filter((e) => e.due <= today),
-    week: events.filter((e) => e.due >= today && e.due <= end),
+    attention: events.filter((e) => opensOn(e) <= today),
+    week: week.filter((e) => e.due >= today && e.due <= end).sort(dueOrder),
+    routines: openTasks
+      .filter((t) => t.repeatWeeks && opensOn(t) > today)
+      .sort((a, b) => dateOrder(opensOn(a), opensOn(b)) || dueOrder(a, b)),
+    latest: latestCompletions(data.tasks),
     waiting,
     bills,
     queue: openTasks
       .filter(
         (t) =>
+          !t.repeatWeeks &&
           (!t.due || t.due > today) &&
           (selectedArea === 'All' || t.area === selectedArea) &&
           t.context === context
@@ -276,7 +314,9 @@ export function createWork(app) {
     area: t.area || (app.area && app.area !== 'All' ? app.area : 'Unsorted'),
     context: t.context || context,
     due: t.due || '',
-    repeat: t.repeatThrough ? 'monthly' : '',
+    repeat: t.repeatWeeks ? 'weeks' : t.repeatThrough ? 'monthly' : '',
+    repeatWeeks: t.repeatWeeks || '1',
+    maxWeeks: t.maxWeeks && t.maxWeeks !== t.repeatWeeks ? t.maxWeeks : '',
     minutes: t.minutes || '',
     reminder: reminderWallTime(t.remindAt),
     projectId: t.projectId || ''
@@ -308,17 +348,26 @@ export function createWork(app) {
           options(
             [
               ['', 'Does not repeat'],
-              ['monthly', 'Monthly on the due day']
+              ['monthly', 'Monthly on the due day'],
+              ...(!capture && getTask(edit?.id)?.doneAt ? [] : [['weeks', 'Weeks after completion']])
             ],
             v.repeat
           )
         )
+    const interval = 'min="1" max="104" step="1" inputmode="numeric"'
+    const routine = !sourceId
+      ? `<fieldset class="work-routine-fields" ${v.repeat === 'weeks' ? '' : 'hidden disabled'}>
+      <legend>Routine</legend>
+      <div class="work-fields two">${input('repeatWeeks', 'Every (weeks)', 'number', v.repeatWeeks, interval + ' required')}${input('maxWeeks', 'Maximum (weeks)', 'number', v.maxWeeks, interval + ' placeholder="Optional"')}</div>
+      <p class="sf-footnote">The due date is the deadline. For a 4–6 week routine, enter 4 and 6. It appears two weeks before the deadline. Marking it done starts the next cycle.</p>
+    </fieldset>`
+      : ''
     const projects = app.data.projects
       .filter((p) => !closed(p) || p.id === v.projectId)
       .map((p) => [p.id, p.title])
     return `<form class="work-form" data-work-form="${mode}"><div class="sd-sectionhead"><h2>${capture ? 'Capture a task' : 'Edit task'}</h2><button type="button" class="sd-iconbtn" ${capture ? 'data-global="capture"' : attrs('cancel')} aria-label="${capture ? 'Close capture' : 'Close task editor'}">${icon('x')}</button></div>
       ${input('title', 'What needs doing?', 'text', v.title, `id="${capture ? 'sd-new' : 'work-title'}" maxlength="120" required autocomplete="off" placeholder="e.g. Book the inspection before the trip"`)}
-      <div class="work-fields">${select('area', 'Area', areaOpts(v.area))}${select('context', 'Context', ctxOpts(v.context))}${input('due', 'Due date', 'date', v.due)}${repeatControl}</div>
+      <div class="work-fields work-task-fields">${select('area', 'Area', areaOpts(v.area))}${select('context', 'Context', ctxOpts(v.context))}${input('due', 'Due date', 'date', v.due)}${repeatControl}</div>${routine}
       <details class="work-options" ${!capture || v.more ? 'open' : ''}><summary>Estimate, reminder and project</summary><div class="work-fields">${input('minutes', 'Estimate (minutes)', 'number', v.minutes, 'min="0" max="10080" step="1" placeholder="Optional"')}${input('reminder', 'Remind me (Zagreb time)', 'datetime-local', v.reminder)}${select('projectId', 'Project', options([['', 'No project'], ...projects], v.projectId))}</div><p class="sf-footnote">Reminders appear while Dretva is open.</p></details>
       <p class="sd-err" data-work-error role="alert"></p><div class="work-actions"><button class="sd-primary" type="submit" ${attrs('save-task')}>${capture ? 'Add task' : 'Save task'}</button>${capture ? '' : button('cancel', 'Cancel', '', 'sd-inline')}</div></form>`
   }
@@ -343,7 +392,15 @@ export function createWork(app) {
   const editTaskTitle = (t) =>
     `<button type="button" class="sd-row-title work-title" ${attrs('edit-task', t.id)} aria-label="Edit ${esc(t.title)}">${esc(t.title)}</button>`
   const reminderText = (t) => {
-    const repeat = t.repeatThrough || t.monthlySourceId ? ' · Monthly' : ''
+    let repeat = t.repeatThrough || t.monthlySourceId ? ' · Monthly' : ''
+    if (t.repeatWeeks) {
+      repeat =
+        t.maxWeeks !== t.repeatWeeks
+          ? ` · Every ${t.repeatWeeks}–${t.maxWeeks} weeks`
+          : t.repeatWeeks === 1
+            ? ' · Weekly'
+            : ` · Every ${t.repeatWeeks} weeks`
+    }
     if (!t.remindAt) return repeat
     const wall = reminderWallTime(t.remindAt)
     return repeat + ` · Reminder ${esc(shortDate(wall.slice(0, 10)))} ${esc(wall.slice(11))}`
@@ -365,21 +422,52 @@ export function createWork(app) {
     <div class="work-actions"><button type="submit" class="sd-rowact" ${billAttrs('save', b)}>Save reminder</button><button type="button" class="sd-rowact" ${billAttrs('snooze', b)}>${b.remindAt ? 'Snooze 1 hour' : 'In 1 hour'}</button>${b.remindAt ? `<button type="button" class="sd-inline" ${billAttrs('clear', b)}>Clear reminder</button>` : ''}<button type="button" class="sd-inline" ${billAttrs('toggle', b)}>Cancel</button></div>
     <small>Only this bill occurrence. Due ${esc(billDate(b.due))}.</small><p class="sd-err" data-work-error role="alert"></p></form>`
   }
+  function routineDates(t) {
+    return t.repeatWeeks === t.maxWeeks
+      ? 'Due ' + shortDate(t.due)
+      : shortDate(opensOn(t)) + ' – ' + shortDate(t.due)
+  }
+  function routines(d) {
+    if (!d.routines.length) return ''
+    return `<section class="sd-panel work-routines" aria-label="Upcoming routines">
+      <div class="sd-sectionhead"><h2>Upcoming routines</h2><span class="sd-aside-note">Next dates</span></div>
+      ${d.routines
+        .map((t) => {
+          const last = d.latest.get(t.id)
+          return `<div class="sd-task">
+          <button type="button" class="sd-check" ${attrs('done', t.id)} aria-label="Complete ${esc(t.title)}" ${last?.doneAt === app.today() ? 'disabled' : ''}></button>
+          <div>${editTaskTitle(t)}<span class="sd-sub">${tag(t.area)}${reminderText(t)}${last ? ' · Last done ' + esc(shortDate(last.doneAt)) : ''}</span></div>
+          <span class="work-next-date">${esc(routineDates(t))}</span>
+        </div>`
+        })
+        .join('')}
+    </section>`
+  }
   function attention(d) {
     return `<section class="sd-panel sd-attention" aria-label="Urgent commitments"><div class="sd-sectionhead"><h2>${icon('bell-ring')}Needs attention</h2><span class="sd-aside-note">Across all areas</span></div>${
       d.attention
         .map((item) => {
           const late = item.due < app.today(),
+            ready = item.due > app.today(),
             bill = item.kind === 'bill',
-            reply = item.kind === 'reply'
+            reply = item.kind === 'reply',
+            last = item.repeatWeeks && d.latest.get(item.id)
           const sub = [
             item.area,
             bill
               ? app.eur(item.cents / 100)
               : reply
                 ? 'Waiting on ' + item.waitingOn
-                : contexts[item.context][0],
-            bill ? billDate(item.due) : shortDate(item.due)
+                : last
+                  ? 'Last done ' + shortDate(last.doneAt)
+                  : contexts[item.context][0],
+            bill
+              ? billDate(item.due)
+              : ready
+                ? 'By ' + shortDate(item.due)
+                : item.repeatWeeks
+                  ? 'Due ' + shortDate(item.due)
+                  : shortDate(item.due)
           ]
             .map(esc)
             .join(' · ')
@@ -388,7 +476,7 @@ export function createWork(app) {
             : reply
               ? button('reply', 'Record reply', item.id)
               : button('done', 'Done', item.id)
-          return `<div class="sd-urgent-row"><span class="sd-flag${late ? ' late' : ''}">${late ? 'Overdue' : 'Due today'}</span><div class="sd-contents">${item.kind === 'task' ? editTaskTitle(item) : `<strong class="sd-row-title">${esc(item.title)}</strong>`}<span class="sd-sub">${sub}${bill ? ' ' + billToggle(item) : item.kind === 'task' ? reminderText(item) : ''}</span></div>${act}</div>${bill && billOpen(item) ? billForm(item) : ''}`
+          return `<div class="sd-urgent-row"><span class="sd-flag${late ? ' late' : ready ? ' work-ready' : ''}">${late ? 'Overdue' : ready ? 'Ready' : 'Due today'}</span><div class="sd-contents">${item.kind === 'task' ? editTaskTitle(item) : `<strong class="sd-row-title">${esc(item.title)}</strong>`}<span class="sd-sub">${sub}${bill ? ' ' + billToggle(item) : item.kind === 'task' ? reminderText(item) : ''}</span></div>${act}</div>${bill && billOpen(item) ? billForm(item) : ''}`
         })
         .join('') || empty('Nothing overdue or due today. Your next actions are below.')
     }</section>`
@@ -396,6 +484,16 @@ export function createWork(app) {
   function taskRow(t) {
     const p = getProject(t.projectId)
     return `<div class="sd-task"><button type="button" class="sd-check" ${attrs('done', t.id)} aria-label="Complete ${esc(t.title)}"></button><div>${editTaskTitle(t)}<span class="sd-sub">${tag(t.area)}${p ? ' · ' + esc(p.title) : ''}${t.due ? ' · Due ' + esc(shortDate(t.due)) : ''}${reminderText(t)}</span></div><span class="sd-effort">${t.minutes ? esc(t.minutes) + ' min' : '—'}</span></div>`
+  }
+  function historyRows(d) {
+    const active = new Map(app.data.tasks.filter((t) => t.repeatWeeks).map((t) => [t.id, t]))
+    return d.completed
+      .map((t) => {
+        const undo =
+          !t.routineId || (d.latest.get(t.routineId) === t && canUndo(active.get(t.routineId), t))
+        return `<div class="sd-history"><div>${t.routineId ? esc(t.title) : editTaskTitle(t)}<span class="sd-sub">${tag(t.area)} · Completed ${esc(shortDate(t.doneAt))}</span></div>${undo ? button('reopen', 'Reopen', t.id, 'sd-inline') : ''}</div>`
+      })
+      .join('')
   }
   function queue(d) {
     const sum = d.queue.reduce((n, t) => n + t.minutes, 0)
@@ -409,7 +507,7 @@ export function createWork(app) {
       .join('')}</div></div>
     <div class="sd-queuebody">${d.queue.map(taskRow).join('') || empty('No open tasks in this queue. Switch context or capture a task.')}
     <div class="sd-queuefoot"><span class="sd-widearea">${esc(app.area === 'All' ? 'All areas' : app.area)}</span><label class="sd-mobilearea">Area <select aria-label="Filter next actions by area" class="sd-pick" data-do="work-area">${areaOpts(app.area, true)}</select></label>
-    <button class="sd-inline" type="button" ${attrs('history')} aria-expanded="${showCompleted}">Completed (${d.completed.length})</button></div>${showCompleted ? `<div class="sd-completed">${d.completed.map((t) => `<div class="sd-history"><div>${editTaskTitle(t)}<span class="sd-sub">${tag(t.area)} · Completed ${esc(shortDate(t.doneAt))}</span></div>${button('reopen', 'Reopen', t.id, 'sd-inline')}</div>`).join('') || empty('Completed tasks will appear here.')}</div>` : ''}</div></section>`
+    <button class="sd-inline" type="button" ${attrs('history')} aria-expanded="${showCompleted}">Completed (${d.completed.length})</button></div>${showCompleted ? `<div class="sd-completed">${historyRows(d) || empty('Completed tasks will appear here.')}</div>` : ''}</div></section>`
   }
   function week(d) {
     const start = app.today(),
@@ -427,7 +525,7 @@ export function createWork(app) {
       })
       .join(
         ''
-      )}</div><div class="sd-weeklist">${rows.map((e) => `<div class="sd-weekrow"><time datetime="${esc(e.due)}">${esc(fmt(e.due, { weekday: 'short' }))} ${esc(e.due.slice(8))}</time><span>${esc(e.title)}${e.kind === 'bill' ? ' · ' + esc(app.eur(e.cents / 100)) : e.kind === 'reply' ? ' · Follow up' : ''}</span></div>`).join('') || empty(selectedDay ? 'Nothing scheduled for this day.' : 'Nothing scheduled for the rest of the week.')}</div>${selectedDay || chosen.length > 3 ? button('week-all', selectedDay ? 'Show upcoming week' : fullWeek ? 'Show fewer' : `Show all ${chosen.length} upcoming`, '', 'sd-link') : ''}</section>`
+      )}</div><div class="sd-weeklist">${rows.map((e) => `<div class="sd-weekrow"><time datetime="${esc(e.due)}">${esc(fmt(e.due, { weekday: 'short' }))} ${esc(e.due.slice(8))}</time><span>${esc(e.title)}${e.deadline ? ' · By ' + esc(shortDate(e.deadline)) : ''}${e.kind === 'bill' ? ' · ' + esc(app.eur(e.cents / 100)) : e.kind === 'reply' ? ' · Follow up' : ''}</span></div>`).join('') || empty(selectedDay ? 'Nothing scheduled for this day.' : 'Nothing scheduled for the rest of the week.')}</div>${selectedDay || chosen.length > 3 ? button('week-all', selectedDay ? 'Show upcoming week' : fullWeek ? 'Show fewer' : `Show all ${chosen.length} upcoming`, '', 'sd-link') : ''}</section>`
   }
   function waiting(d) {
     return `<section class="sd-sideblock"><div class="sd-sidehead"><h2>Waiting on</h2><span>${d.waiting.length} OPEN</span></div>${d.waiting.map((p) => `<div class="sd-follow"><button class="sd-followbtn" type="button" ${attrs('open-project', p.id)}><strong>${esc(p.waitingOn)}</strong><time datetime="${esc(p.followUp)}">${p.followUp ? esc(shortDate(p.followUp)) : 'Undated'}</time></button><p>${esc(p.title)}</p></div>`).join('') || empty('No outstanding replies.')}</section>`
@@ -474,8 +572,9 @@ export function createWork(app) {
     const d = model(),
       day = app.today(),
       overdue = d.attention.filter((e) => e.due < day).length,
-      due = d.attention.length - overdue
-    return `${overdue ? `<strong>${overdue} overdue</strong>` : 'Nothing overdue'} · ${due ? `<strong>${due} due today</strong>` : 'Nothing due today'} · ${plural(d.week.filter((e) => e.kind === 'reply').length, 'follow-up')} this week`
+      ready = d.attention.filter((e) => e.due > day).length,
+      due = d.attention.length - overdue - ready
+    return `${overdue ? `<strong>${overdue} overdue</strong>` : 'Nothing overdue'} · ${due ? `<strong>${due} due today</strong>` : 'Nothing due today'}${ready ? ' · <strong>' + ready + ' ready</strong>' : ''} · ${plural(d.week.filter((e) => e.kind === 'reply').length, 'follow-up')} this week`
   }
   function brief(view) {
     if (!['desk', 'projects'].includes(view)) return ''
@@ -489,7 +588,7 @@ export function createWork(app) {
         first
           ? [
               'First commitment',
-              `${first.title} · ${first.due < app.today() ? 'Overdue since ' + shortDate(first.due) : 'Due today'}.`
+              `${first.title} · ${first.due < app.today() ? 'Overdue since ' + shortDate(first.due) : first.due > app.today() ? 'Ready now, due by ' + shortDate(first.due) : 'Due today'}.`
             ]
           : ['Today', 'Nothing overdue or due today.']
       )
@@ -527,7 +626,7 @@ export function createWork(app) {
     const editHtml = edit?.view === view ? editor() : ''
     if (view === 'projects') return editHtml + projects()
     const d = model()
-    return `${editHtml}<div class="sd-grid"><div class="sd-center">${attention(d)}${queue(d)}</div><aside class="sd-side" aria-label="Week, projects and money">${week(d)}${waiting(d)}${money(d)}</aside></div>`
+    return `${editHtml}<div class="sd-grid"><div class="sd-center">${attention(d)}${queue(d)}${routines(d)}</div><aside class="sd-side" aria-label="Week, projects and money">${week(d)}${waiting(d)}${money(d)}</aside></div>`
   }
   function readForm(form) {
     return { ...Object.fromEntries(new FormData(form)), more: !!form.querySelector('details')?.open }
@@ -550,6 +649,10 @@ export function createWork(app) {
       return true
     }
     const handled = stash(target)
+    if (handled && target.name === 'repeat') {
+      const box = target.form.querySelector('.work-routine-fields')
+      box.disabled = box.hidden = target.value !== 'weeks'
+    }
     if (handled && target.name === 'nextTaskId') {
       const box = target.form.querySelector('.work-next-fields')
       box.hidden = target.value !== '__new__'
@@ -778,8 +881,16 @@ export function createWork(app) {
       const today = app.today()
       let apply, message
       if (a === 'done' || a === 'reopen') {
-        apply = (d) => setTaskComplete(d, id, a === 'done' ? today : '')
-        message = a === 'done' ? 'Task marked done.' : 'Task reopened.'
+        apply = (d) => {
+          setTaskComplete(d, id, a === 'done' ? today : '', app.id)
+          const next = d.tasks.find((t) => t.id === id)
+          message =
+            a === 'reopen'
+              ? 'Task reopened.'
+              : next?.repeatWeeks
+                ? 'Routine completed. Next · ' + routineDates(next)
+                : 'Task marked done.'
+        }
       } else if (a === 'reply' || a === 'restore-reply') {
         apply = (d) => setReply(d, id, a === 'reply' ? today : '')
         message = a === 'reply' ? 'Reply recorded. Follow-up cleared.' : 'Follow-up reopened.'

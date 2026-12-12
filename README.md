@@ -33,6 +33,12 @@ The header contains a playable science display. Open **Binary stars** to see a t
 
 Dretva uses the Europe/Zagreb calendar for deadlines and reports. Data is saved on the server. An expected revision protects against silent overwrites between devices. The briefing is generated locally from recorded commitments. No AI key, external analytics or banking access is needed.
 
+## Personal routines
+
+In **Capture task**, choose **Repeat → Weeks after completion**. Set the due date to the latest date for the first occurrence. Enter a week count for a fixed interval or add a maximum for a flexible window. For example, 2 and 3 puts a task in **Needs attention** one week before the deadline. It becomes overdue the day after the deadline.
+
+**Upcoming routines** shows future dates. Mark a routine done to log it in Reports and calculate the next dates from the day you finished. Missed weeks never create a backlog. Use **Completed → Reopen** to undo the latest completion before rescheduling. Change **Repeat** to **Does not repeat** to keep just the current task. Optional timed reminders apply to the current occurrence only.
+
 ## Track purchases
 
 Use **Expenses → Add expense** for a purchase you already made. Save the date, amount and area, then use **Attach PDF** to keep the private receipt with the entry. Purchases never create a bill, task or reminder.

@@ -8,7 +8,7 @@ import { checkHealth } from './health.js'
 import { chromium } from 'playwright'
 import { createApp } from '../server/http.js'
 import { Store } from '../server/store.js'
-import { today } from '../public/lib/dates.js'
+import { addDays, today } from '../public/lib/dates.js'
 import { demoWorkspace } from '../server/demo.js'
 const directory = await mkdtemp(join(tmpdir(), 'switchboard-browser-')),
   db = new Store(join(directory, 'test.sqlite'), demoWorkspace),
@@ -97,6 +97,30 @@ try {
   await page.reload()
   await q('button[aria-label="Complete Browser test promise"]').click()
   await waitForText('#sd-notetext', 'marked done')
+  await q('[data-global=capture]').click()
+  await filled('#sd-new', 'Feed garden beds')
+  await filled('#capture-box [name=due]', addDays(today(), 7))
+  await q('#capture-box [name=repeat]').selectOption('weeks')
+  await filled('#capture-box [name=repeatWeeks]', '4')
+  await filled('#capture-box [name=maxWeeks]', '6')
+  await click('work-save-task')
+  const garden = q('.sd-urgent-row').filter({ hasText: 'Feed garden beds' })
+  await garden.getByText('Ready', { exact: true }).waitFor()
+  await garden.getByRole('button', { name: 'Done', exact: true }).click()
+  await waitForText('.work-routines', 'Every 4–6 weeks')
+  await page.reload()
+  await waitForText('.work-routines', 'Feed garden beds')
+  const gardenRows = () => db.read().data.tasks.filter((t) => t.title === 'Feed garden beds')
+  assert.equal(gardenRows().length, 2)
+  assert.equal(gardenRows().find((t) => !t.doneAt).due, addDays(today(), 42))
+  await click('work-history')
+  await q('.sd-history').filter({ hasText: 'Feed garden beds' }).getByText('Reopen').click()
+  await garden.waitFor()
+  assert.equal(gardenRows().length, 1)
+  await click('work-history')
+  await garden.getByRole('button', { name: 'Done', exact: true }).click()
+  await waitForText('.work-routines', 'Last done')
+  await q('.work-routines').screenshot({ path: 'artifacts/routines.png' })
   await tab('projects')
   await click('work-new-project')
   await filled('input[name=title]', 'Replace gate')
@@ -247,6 +271,12 @@ try {
     }
     if (width === 390) {
       await tab('desk')
+      await q('.work-routines').screenshot({ path: 'artifacts/routines-mobile.png' })
+      await page.getByRole('button', { name: 'Edit Feed garden beds' }).click()
+      assert.equal(await q('.work-editor [name=maxWeeks]').inputValue(), '6')
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+      await q('.work-editor').screenshot({ path: 'artifacts/routine-editor-mobile.png' })
+      await page.getByRole('button', { name: 'Close task editor' }).click()
       await page.screenshot({ path: 'artifacts/mobile.png', fullPage: true })
     }
   }
@@ -270,7 +300,7 @@ try {
   await viewer.close()
   assert.deepEqual(errors, [])
   console.log(
-    'PASS: capture, projects, bills, portfolio snapshots, archived reports across reload, owner-only sign-in and logout, health archive and trends, protected originals, seven responsive tabs including expenses, and instrument mounted. No page errors.'
+    'PASS: capture, completion-based routines and undo, projects, bills, portfolio snapshots, archived reports across reload, owner-only sign-in and logout, health archive and trends, protected originals, seven responsive tabs including expenses, and instrument mounted. No page errors.'
   )
 } finally {
   await browser?.close()

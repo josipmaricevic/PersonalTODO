@@ -1,4 +1,5 @@
 import { validDate } from '../public/lib/dates.js'
+import { validRoutine } from '../public/lib/routines.js'
 export const MAX_TASKS = 30000
 export function emptyWorkspace() {
   return {
@@ -94,7 +95,22 @@ export function validate(w) {
     },
     'project'
   )
+  const tasksById = new Map(w.tasks.map((t) => [t.id, t]))
   for (const task of w.tasks) {
+    if (task.repeatWeeks !== undefined || task.maxWeeks !== undefined)
+      check(validRoutine(task), 'Invalid routine schedule')
+    if (task.routineId !== undefined) {
+      const current = tasksById.get(task.routineId)
+      check(
+        current &&
+          current !== task &&
+          !current.routineId &&
+          task.doneAt &&
+          !task.repeatThrough &&
+          !task.monthlySourceId,
+        'Invalid routine history'
+      )
+    }
     if (task.pausedThrough !== undefined)
       check(month(task.pausedThrough) && !task.repeatThrough, 'Invalid paused monthly task')
     if (task.repeatThrough !== undefined)
