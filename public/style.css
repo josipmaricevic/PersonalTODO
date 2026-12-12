@@ -1867,7 +1867,7 @@
   }
   #sb-desk .sf-tabs {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(7, minmax(0, 1fr));
     gap: 0;
   }
   #sb-desk .sf-tabs button {
@@ -2102,4 +2102,22 @@ body #sb-desk {
   padding: 8px;
   font: inherit;
   resize: vertical;
+}
+
+@media (min-width: 681px) and (max-width: 1179px) {
+  #sb-desk .sf-tabs button {
+    padding-inline: 6px;
+  }
+  #sb-desk .sf-tabs svg {
+    display: none;
+  }
+}
+@media (max-width: 489px) {
+  #sb-desk .sf-tabs {
+    display: flex;
+    justify-content: center;
+  }
+  #sb-desk .sf-tabs button {
+    flex: 0 0 25%;
+  }
 }

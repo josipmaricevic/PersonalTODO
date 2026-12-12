@@ -294,3 +294,66 @@ test('original PDF link stays with its specific occurrence, including after paym
   assert.ok(f.render('bills').includes(link))
   assert.match(f.render('bills'), /View original PDF/)
 })
+
+test('recorded purchases stay out of unpaid bills and estimates never book future costs', async () => {
+  const { app, f, button, field, select } = desk(
+    { ...blank(), tasks: [], billReminders: [] },
+    '2026-04-14'
+  )
+  await button('expense-new')
+  field('title', 'Car fuel')
+  field('euros', '87,62')
+  field('area', 'Property')
+  field('note', 'Sample station · 51 L')
+  field('usual', '1')
+  field('high', '2')
+  await button('expense-save')
+  assert.equal(app.data.expenses.length, 1)
+  const [entry] = app.data.expenses
+  assert.deepEqual(entry, {
+    id: entry.id,
+    title: 'Car fuel',
+    cents: 8762,
+    date: '2026-04-14',
+    area: 'Property',
+    note: 'Sample station · 51 L',
+    usual: 1,
+    high: 2
+  })
+  assert.deepEqual(openOccurrences(app.data, '2027-01-01'), [])
+  for (const key of ['bills', 'tasks', 'billReminders', 'payments']) assert.deepEqual(app.data[key], [])
+  assert.match(f.render('expenses'), /€87.62 – €175.24/)
+  await select('expense-month', '2026-05')
+  assert.match(f.render('expenses'), /€87.62 – €175.24/)
+  assert.match(f.render('expenses'), /No purchases recorded/)
+  assert.doesNotMatch(f.render('bills'), /Car fuel/)
+  assert.equal(app.data.expenses.length, 1)
+  await button('expense-edit', { id: entry.id })
+  field('euros', '86.01')
+  await button('expense-save')
+  assert.equal(app.data.expenses.length, 1)
+  assert.equal(app.data.expenses[0].cents, 8601)
+})
+test('expense totals follow actual transaction dates and count repeat purchases once each', async () => {
+  const sample = { title: 'Coffee', note: '', area: 'Family', usual: 1, high: 2 }
+  const { f, select } = desk(
+    {
+      ...blank(),
+      expenses: [
+        { ...sample, id: 'a', cents: 505, date: '2026-04-07' },
+        { ...sample, id: 'b', cents: 795, date: '2026-04-08' },
+        { ...sample, id: 'c', cents: 1100, date: '2026-05-01' }
+      ],
+      bills: [water],
+      payments: [{ id: 'p', billId: 'water', month: '2026-03', cents: 650, paidAt: '2026-04-01' }]
+    },
+    '2026-05-01'
+  )
+  await select('expense-month', '2026-04')
+  const html = f.render('expenses')
+  assert.match(html, /€19.50/)
+  assert.match(html, /€6.50 – €13.00/)
+  assert.equal(html.split('€6.50 – €13.00').length, 2)
+  await select('expense-month', '2026-03')
+  assert.doesNotMatch(f.render('expenses'), /Coffee|€6.50/)
+})

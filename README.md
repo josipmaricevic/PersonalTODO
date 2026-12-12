@@ -1,6 +1,6 @@
 # Dretva
 
-Dretva is a private, desktop-first personal assistant with six tabs, a shared action queue and a responsive phone layout. The app opens to the work that needs attention across your areas. Switch the queue between your desk, errands and calls without losing sight of a bill or promise.
+Dretva is a private, desktop-first personal assistant with seven tabs, a shared action queue and a responsive phone layout. The app opens to the work that needs attention across your areas. Switch the queue between your desk, errands and calls without losing sight of a bill or promise.
 
 ![Dretva action desk showing fictional demo records](docs/screenshots/action-desk.png)
 
@@ -24,6 +24,7 @@ To explore the app with fictional examples, run `npm run demo` and open [the sep
 | Action desk | Quick capture, area and context filters, due and overdue commitments, estimates, week view, dated reminders, completion history and contextual briefings. |
 | Projects | Create a project, choose or create a next action, track an expected reply, record follow-ups, complete and reopen. |
 | Bills | Set up a monthly bill, track individual unpaid months, record and reopen payments. Month-end due days clamp to the actual calendar. |
+| Expenses | Log purchases with receipts and optional monthly estimates. See paid bills and purchases together by transaction month. |
 | Net worth | Create dated snapshots of personal-share assets and liabilities. Historical balances stay independent of recorded bill payments. Figures are hidden on entry. |
 | Reports | Review weeks, months or years, inspect the underlying activity, record reflections and save a dated snapshot. Reopen, refresh, copy or download a saved report. |
 | Health | Archive original lab PDFs or photos, enter measured values and printed reference limits, compare readings from the same lab over time, and keep private observations. |
@@ -31,6 +32,12 @@ To explore the app with fictional examples, run `npm run demo` and open [the sep
 The header contains a playable science display. Open **Binary stars** to see a two-body orbit with equal-time markers, or switch to the [**Lorenz attractor**](docs/screenshots/lorenz.png) to watch a trajectory evolve from the convection equations. The animation respects reduced motion and pauses when it is offscreen. [Watch both simulations](docs/screenshots/science-instrument.gif).
 
 Dretva uses the Europe/Zagreb calendar for deadlines and reports. Data is saved on the server. An expected revision protects against silent overwrites between devices. The briefing is generated locally from recorded commitments. No AI key, external analytics or banking access is needed.
+
+## Track purchases
+
+Use **Expenses → Add expense** for a purchase you already made. Save the date, amount and area, then use **Attach PDF** to keep the private receipt with the entry. Purchases never create a bill, task or reminder.
+
+To estimate a recurring cost, enter the usual number of purchases per month and optionally a higher count. **Log another** keeps the name, area and counts for a new purchase. Each estimate uses the latest counts and average purchase cost for that name and area over the 12 months ending in the selected month. The spending total uses only logged purchases and bill payments dated within that month. Avoid entering the same payment in both sections.
 
 ## Track lab reports
 

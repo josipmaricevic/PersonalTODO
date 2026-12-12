@@ -18,6 +18,18 @@ async function exercise(store, other = store) {
       startMonth: '2026-11'
     }))
   )
+  data.expenses = [
+    {
+      id: 'house',
+      date: '2026-11-05',
+      title: 'Day trip',
+      area: 'Family',
+      cents: 5500,
+      note: '',
+      usual: 0,
+      high: 0
+    }
+  ]
   await store.write(revision, data)
   const handle = makeHandler(env, () => store),
     read = makeHandler(env, () => other)
@@ -67,6 +79,29 @@ async function exercise(store, other = store) {
   assert.equal(w.billOriginals.length, 2)
   assert.ok(w.billOriginals.some((x) => x.billId === 'house' && x.month === '2026-11'))
   assert.ok(!JSON.stringify(w).includes('synthetic fixture'))
+  const receipt = '/api/bill-original?expenseId=house'
+  assert.equal((await read(request(receipt))).status, 401)
+  assert.equal((await read(request(receipt, { cookie }))).status, 404)
+  assert.equal((await upload(receipt.replace('house', 'unknown'))).status, 404)
+  assert.equal((await upload(receipt)).status, 200)
+  const original = await read(request(receipt, { cookie }))
+  assert.equal(original.status, 200)
+  assert.deepEqual(Buffer.from(await original.arrayBuffer()), pdf)
+  const refreshed = await (await read(request('/api/workspace', { cookie }))).json()
+  assert.deepEqual(refreshed.expenseOriginals, ['house'])
+  assert.equal(refreshed.billOriginals.length, 2)
+  assert.equal(
+    (
+      await handle(
+        request('/api/workspace', {
+          method: 'PUT',
+          cookie,
+          body: { revision: refreshed.revision, data: { ...data, expenses: [] } }
+        })
+      )
+    ).status,
+    422
+  )
   await handle(request('/api/logout', { method: 'POST', cookie }))
   assert.equal((await read(request(path, { cookie }))).status, 401)
 }

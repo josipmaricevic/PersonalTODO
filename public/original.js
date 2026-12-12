@@ -1,18 +1,22 @@
 const $ = (id) => document.getElementById(id)
 const params = new URLSearchParams(location.search)
-const isBill = params.has('billId')
-const section = isBill ? 'Bills' : 'Health'
-const id = params.get(isBill ? 'billId' : 'id') || ''
+const isExpense = params.has('expenseId')
+const isBill = !isExpense && params.has('billId')
+const section = isExpense ? 'Expenses' : isBill ? 'Bills' : 'Health'
+const id = params.get(isExpense ? 'expenseId' : isBill ? 'billId' : 'id') || ''
 const month = params.get('month') || ''
-const source = isBill
-  ? '/api/bill-original?' + new URLSearchParams({ billId: id, month })
-  : '/api/health?' + new URLSearchParams({ id, original: '1' })
-if (isBill) {
-  document.title = 'Original bill · Dretva'
-  $('reader-back').href = '/#bills'
-  $('reader-back').textContent = '← Back to Bills'
-  $('reader-archive').textContent = 'Bills'
-  $('reader-heading').textContent = 'Original bill'
+const source = isExpense
+  ? '/api/bill-original?' + new URLSearchParams({ expenseId: id })
+  : isBill
+    ? '/api/bill-original?' + new URLSearchParams({ billId: id, month })
+    : '/api/health?' + new URLSearchParams({ id, original: '1' })
+if (isBill || isExpense) {
+  const heading = isExpense ? 'Original receipt' : 'Original bill'
+  document.title = heading + ' · Dretva'
+  $('reader-back').href = '/#' + section.toLowerCase()
+  $('reader-back').textContent = '← Back to ' + section
+  $('reader-archive').textContent = section
+  $('reader-heading').textContent = heading
 }
 const vendor = new URL('/vendor/pdfjs/', location.origin).href
 const limit = 3 * 1024 * 1024,
@@ -284,8 +288,9 @@ async function boundedBytes(response) {
 async function openOriginal() {
   clear()
   if (
-    !(isBill
-      ? /^[a-zA-Z0-9][a-zA-Z0-9:_@.-]{0,159}$/.test(id) && /^\d{4}-(0[1-9]|1[0-2])$/.test(month)
+    !(isBill || isExpense
+      ? /^[a-zA-Z0-9][a-zA-Z0-9:_@.-]{0,159}$/.test(id) &&
+        (isExpense || /^\d{4}-(0[1-9]|1[0-2])$/.test(month))
       : /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(id))
   )
     return fail(`This link is incomplete. Return to ${section} and reopen the original.`)

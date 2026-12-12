@@ -20,6 +20,7 @@ const tabs = [
   ['desk', 'Action desk', 'layout-dashboard'],
   ['projects', 'Projects', 'folders'],
   ['bills', 'Bills', 'receipt'],
+  ['expenses', 'Expenses', 'wallet'],
   ['worth', 'Net worth', 'landmark'],
   ['reports', 'Reports', 'notebook-pen'],
   ['health', 'Health', 'activity']
@@ -33,7 +34,8 @@ const api = (path, method = 'GET', body) =>
     body: body === undefined ? undefined : JSON.stringify(body)
   })
 const originalKeys = (rows = []) => new Set(rows.map((r) => r.billId + '|' + r.month))
-let billOriginals = new Set()
+let billOriginals = new Set(),
+  expenseOriginals = new Set()
 let data = null,
   revision = 0,
   active = tabs.some((t) => t[0] === location.hash.slice(1)) ? location.hash.slice(1) : 'desk',
@@ -51,6 +53,9 @@ try {
   delivered = new Set(JSON.parse(sessionStorage.getItem('switchboard:reminders') || '[]'))
 } catch {}
 const app = {
+  get expenseOriginals() {
+    return expenseOriginals
+  },
   get billOriginals() {
     return billOriginals
   },
@@ -119,6 +124,7 @@ const owner = (target) =>
 const intro = {
   health: 'Lab reports, original files and measurements over time.',
   bills: 'Monthly payments, due dates and recorded payments.',
+  expenses: 'Track purchases and estimate monthly costs without setting reminders.',
   worth: 'Dated personal assets and liabilities. Amounts are private until revealed.',
   reports: 'Weekly, monthly and yearly reviews · Your activity and reflections',
   projects: 'Next actions and dated follow-ups across your projects.',
@@ -209,6 +215,7 @@ function gateMessage(title, message, login = false) {
   section().leave?.()
   data = null
   billOriginals = new Set()
+  expenseOriginals = new Set()
   revision = 0
   area = 'All'
   brief = false
@@ -250,6 +257,7 @@ async function load(initial = false) {
   const result = await r.json()
   if (epoch !== sessionEpoch) return false
   billOriginals = originalKeys(result.billOriginals)
+  expenseOriginals = new Set(result.expenseOriginals)
   data = result.data
   revision = result.revision
   auth = result.authenticated
@@ -396,6 +404,7 @@ async function refreshOnFocus() {
         return
       }
       billOriginals = originalKeys(latest.billOriginals)
+      expenseOriginals = new Set(latest.expenseOriginals)
       data = latest.data
       revision = latest.revision
       render()
@@ -501,9 +510,11 @@ $('#profile-form').addEventListener('submit', async (e) => {
       .map((x) => x.trim())
       .filter(Boolean),
     areas = [...new Set([...typed, 'Unsorted'])]
-  const used = new Set([...data.tasks, ...data.projects, ...data.bills].map((x) => x.area))
+  const used = new Set(
+    [...data.tasks, ...data.projects, ...data.bills, ...(data.expenses || [])].map((x) => x.area)
+  )
   if ([...used].some((v) => !areas.includes(v))) {
-    notice('Keep each area already used by a task, project or bill.')
+    notice('Keep each area already used by a task, project, bill or expense.')
     return
   }
   if (

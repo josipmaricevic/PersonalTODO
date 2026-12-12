@@ -185,3 +185,45 @@
     min-height: 44px;
   }
 }
+
+#sb-desk .fin-expense-note {
+  grid-column: 1 / -1;
+}
+#sb-desk .fin-plan {
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+#sb-desk .fin-plan + .fin-plan {
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+}
+#sb-desk .fin-range {
+  margin-block: 6px 2px;
+  font: 500 17px var(--display);
+  font-variant-numeric: tabular-nums;
+  color: var(--lime);
+}
+#sb-desk .fin-purchase .sd-sub {
+  display: block;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 500px) {
+  #sb-desk .fin-purchase {
+    grid-template-columns: minmax(0, 1fr) max-content;
+    align-items: start;
+    gap: 2px 6px;
+  }
+  #sb-desk .fin-purchase > div {
+    grid-row: span 2;
+  }
+  #sb-desk .fin-purchase > b {
+    text-align: right;
+  }
+  #sb-desk .fin-purchase > button {
+    justify-self: end;
+    min-height: 42px;
+  }
+  #sb-desk[data-view='expenses'] .fin-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

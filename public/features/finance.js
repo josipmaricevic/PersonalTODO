@@ -1,3 +1,4 @@
+import { spendingForMonth } from '../lib/expenses.js'
 import { fmt, validDate } from '../lib/dates.js'
 
 const monthOf = (date) => date.slice(0, 7)
@@ -96,6 +97,8 @@ export function createFinance(app) {
     paymentDate = '',
     managing = false,
     billDraft = null,
+    expenseDraft = null,
+    expenseMonth = '',
     snapshotDraft = null
   let snapshotId = '',
     revealed = false,
@@ -123,12 +126,18 @@ export function createFinance(app) {
     `<div class="fin-form-footer">${button('cancel', 'Cancel')}${button(save, label, 'sd-primary', busy ? 'disabled' : '')}</div>`
   const activeBills = () => app.data.bills
 
-  function originalControl(row) {
-    const query = new URLSearchParams({ billId: row.billId, month: row.month }).toString()
-    const label = esc(row.title + ' for ' + monthLabel(row.month))
-    if (app.billOriginals?.has(row.billId + '|' + row.month))
+  function originalControl(row, expense = false) {
+    const params = expense ? { expenseId: row.id } : { billId: row.billId, month: row.month }
+    const query = new URLSearchParams(params).toString()
+    const label = esc(
+      row.title + (expense ? ' on ' + fullDate(row.date) : ' for ' + monthLabel(row.month))
+    )
+    const attached = expense
+      ? app.expenseOriginals?.has(row.id)
+      : app.billOriginals?.has(row.billId + '|' + row.month)
+    if (attached)
       return `<a class="fin-original" href="/original.html?${esc(query)}" target="_blank" rel="noopener" aria-label="View original PDF for ${label}">View original PDF</a>`
-    return `<label class="fin-original fin-attach"><input type="file" accept="application/pdf,.pdf" data-do="fin-attach" ${ids(row.billId)} data-month="${esc(row.month)}" aria-label="Attach PDF for ${label}">Attach PDF</label>`
+    return `<label class="fin-original fin-attach"><input type="file" accept="application/pdf,.pdf" data-do="fin-attach" data-query="${esc(query)}" aria-label="Attach PDF for ${label}">Attach PDF</label>`
   }
 
   async function attachOriginal(target) {
@@ -138,7 +147,7 @@ export function createFinance(app) {
       target.value = ''
       return app.notice('Choose a PDF of 3 MiB or less.')
     }
-    const query = new URLSearchParams({ billId: target.dataset.id, month: target.dataset.month })
+    const query = target.dataset.query
     target.disabled = true
     app.notice('Saving original PDF…')
     try {
@@ -154,12 +163,142 @@ export function createFinance(app) {
       if (await app.reload()) app.notice('Original PDF attached.')
     } catch (e) {
       app.notice(
-        e instanceof TypeError ? 'Connection unavailable. Refresh Bills before retrying.' : e.message
+        e instanceof TypeError
+          ? 'Connection unavailable. Refresh your workspace before retrying.'
+          : e.message
       )
     } finally {
       target.disabled = false
       target.value = ''
     }
+  }
+
+  function expenseEditor() {
+    const d = expenseDraft
+    const count = 'min="1" max="1000" step="1" inputmode="numeric" placeholder="Optional"'
+    return `<section class="sd-panel sf-register fin-editor" id="fin-editor">
+      <div class="sd-sectionhead"><h2>${d.edit ? 'Edit expense' : 'New expense'}</h2></div>
+      <div class="fin-fields">
+        ${field('Purchase', 'title', d.title, 'text', 'maxlength="120" required placeholder="e.g. Car fuel"')}
+        ${field('Amount (EUR)', 'euros', d.euros, 'text', 'inputmode="decimal" placeholder="0.00" required')}
+        ${field('Purchase date', 'date', d.date, 'date', 'required max="' + dateNow() + '"')}
+        <label class="sd-field">Area<select data-do="fin-field" data-field="area">${options(
+          app.areas.map((a) => [a, a]),
+          d.area
+        )}</select></label>
+        <div class="fin-expense-note">${field('Details (optional)', 'note', d.note, 'text', 'maxlength="500" placeholder="Merchant, quantity or receipt number"')}</div>
+        ${field('Usual purchases per month', 'usual', d.usual, 'number', count)}
+        ${field('In a busier month', 'high', d.high, 'number', count)}
+      </div>
+      <p class="fin-help">Use the same purchase name and area to track a pattern. Counts only affect estimates. They never schedule payments or reminders.</p>
+      ${formError()}${buttons('expense-save', 'Save expense')}
+    </section>`
+  }
+
+  function expensesView() {
+    const picked = expenseMonth || monthOf(dateNow())
+    const { purchases, estimates, spent, billsPaid, total } = spendingForMonth(app.data, picked)
+    const row = (e) => `<div class="fin-schedule fin-purchase">
+      <div><strong class="sd-row-title">${esc(e.title)}</strong>
+        <span class="sd-sub">${esc(fullDate(e.date))} · ${esc(e.area)}</span>
+        ${e.note ? `<span class="sd-sub">${esc(e.note)}</span>` : ''}
+        ${originalControl(e, true)}
+      </div>
+      <b>${money(e.cents)}</b>
+      ${button('expense-edit', 'Edit', 'sd-rowact', ids(e.id) + ' aria-label="Edit ' + esc(e.title) + ' on ' + esc(fullDate(e.date)) + '"')}
+    </div>`
+    const plan = ({ latest: e, count, low, high }) => `<div class="fin-plan">
+      <strong class="sd-row-title">${esc(e.title)}</strong>
+      <span class="sd-sub">${esc(e.area)} · ${count} ${count === 1 ? 'purchase' : 'purchases'} logged</span>
+      <div class="fin-range">${money(low)}${high !== low ? ' – ' + money(high) : ''}</div>
+      <span class="sd-sub">${e.usual === e.high ? e.usual : e.usual + '–' + e.high} per month · Usually ${e.usual}</span>
+      ${button('expense-again', 'Log another', 'sd-link', ids(e.id) + ' aria-label="Log another ' + esc(e.title) + '"')}
+    </div>`
+    return `<div class="sf-fin-grid"><div class="fin-column">
+      <section class="sd-panel sf-register">
+        <div class="sd-sectionhead"><h2>Purchases</h2><span class="sd-aside-note">${esc(monthLabel(picked))}</span></div>
+        <div class="fin-toolbar"><div class="fin-page">
+          ${button('expense-prev', icon('chevron-left'), 'sd-iconbtn', 'aria-label="Previous month"')}
+          <label class="fin-picker"><span>Month</span><input type="month" aria-label="Expense month" data-do="fin-expense-month" value="${esc(picked)}"></label>
+          ${button('expense-next', icon('chevron-right'), 'sd-iconbtn', 'aria-label="Next month"')}
+        </div>${button('expense-new', icon('plus') + 'Add expense', 'sd-rowact')}</div>
+        <div class="sf-bills">${purchases.map(row).join('') || empty('No purchases recorded for this month.')}</div>
+      </section>
+      ${expenseDraft ? expenseEditor() : ''}
+    </div>
+    <aside class="sf-fin-aside">
+      <h2>Recorded spending</h2><div class="sf-big">${money(total)}</div>
+      <div class="sd-finrow"><span>Purchases</span><strong>${money(spent)}</strong></div>
+      <div class="sd-finrow"><span>Bills paid</span><strong>${money(billsPaid)}</strong></div>
+      <div class="sf-aside-rule"></div><h2>Monthly estimates</h2>
+      ${estimates.map(plan).join('') || empty('Enter a monthly frequency on a purchase to estimate its cost.')}
+      ${estimates.length ? '<p class="sf-footnote">Based on the average price per purchase over the last 12 months. Estimates are excluded from recorded spending.</p>' : ''}
+    </aside></div>`
+  }
+
+  function beginExpense(entry, again = false) {
+    const edit = Boolean(entry && !again)
+    expenseDraft = {
+      id: edit ? entry.id : app.id(),
+      edit,
+      original: edit ? JSON.stringify(entry) : '',
+      title: entry?.title || '',
+      note: edit ? entry.note : '',
+      area: entry?.area || (app.areas.includes(app.area) ? app.area : 'Unsorted'),
+      date: edit ? entry.date : dateNow(),
+      euros: edit ? (entry.cents / 100).toFixed(2) : '',
+      usual: String(entry?.usual || ''),
+      high: String(entry?.high || '')
+    }
+    drawEditor()
+  }
+  function saveExpense() {
+    const d = expenseDraft
+    if (!d) return false
+    const cents = toCents(d.euros),
+      title = d.title.trim(),
+      usual = Number(d.usual),
+      high = Number(d.high || d.usual)
+    if (!title || title.length > 120) return invalid('Enter a purchase name of up to 120 characters.')
+    if (!(cents > 0 && cents <= 1_000_000_000))
+      return invalid('Enter a positive euro amount up to €10,000,000 with up to two decimal places.')
+    if (!validDate(d.date) || d.date > dateNow())
+      return invalid('Choose the purchase date, up to today.')
+    if (!app.areas.includes(d.area)) return invalid('Choose an area for this purchase.')
+    if (
+      [d.usual, d.high].some((v) => v && !/^[1-9]\d{0,3}$/.test(v)) ||
+      high > 1000 ||
+      high < usual ||
+      (!usual && high)
+    )
+      return invalid(
+        'Enter a usual count from 1 to 1,000. The busier month can be the same or higher. Leave both blank for no estimate.'
+      )
+    const entry = {
+      id: d.id,
+      title,
+      date: d.date,
+      area: d.area,
+      note: d.note.trim(),
+      cents,
+      usual,
+      high
+    }
+    if (d.edit && d.original !== JSON.stringify(app.data.expenses?.find((e) => e.id === d.id)))
+      return invalid('This expense changed. Cancel and reopen it before editing.')
+    return persist(
+      (draft) => {
+        const list = (draft.expenses ??= [])
+        if (d.edit) list[list.findIndex((e) => e.id === entry.id)] = entry
+        else list.push(entry)
+      },
+      () => {
+        expenseDraft = null
+        expenseMonth = monthOf(entry.date)
+        error = ''
+      },
+      'Expense saved.'
+    )
   }
 
   function billRow(row) {
@@ -445,6 +584,25 @@ export function createFinance(app) {
     const { do: action, id, month: period, key } = target.dataset
     if (busy && action?.startsWith('fin-')) return true
     switch (action) {
+      case 'fin-expense-new':
+        beginExpense()
+        return true
+      case 'fin-expense-edit':
+      case 'fin-expense-again': {
+        const entry = app.data.expenses?.find((e) => e.id === id)
+        if (entry) beginExpense(entry, action === 'fin-expense-again')
+        return true
+      }
+      case 'fin-expense-save':
+        return saveExpense()
+      case 'fin-expense-prev':
+      case 'fin-expense-next': {
+        const moved = atMonth(
+          indexOfMonth(expenseMonth || monthOf(dateNow())) + (action === 'fin-expense-prev' ? -1 : 1)
+        )
+        if (validMonth(moved)) expenseMonth = moved
+        break
+      }
       case 'fin-bill-new':
         beginBill()
         return true
@@ -536,6 +694,7 @@ export function createFinance(app) {
         if (!revealed) snapshotDraft = null
         break
       case 'fin-cancel':
+        expenseDraft = null
         billDraft = null
         snapshotDraft = null
         error = ''
@@ -550,6 +709,8 @@ export function createFinance(app) {
   function input(target) {
     const { do: action, field, id } = target.dataset
     if (action !== 'fin-field') return false
+    if (expenseDraft && ['title', 'date', 'euros', 'area', 'note', 'usual', 'high'].includes(field))
+      expenseDraft[field] = target.value
     if (billDraft && ['title', 'area', 'euros', 'day', 'startMonth', 'endMonth'].includes(field))
       billDraft[field] = target.value
     if (snapshotDraft) {
@@ -567,6 +728,9 @@ export function createFinance(app) {
         return attachOriginal(target)
       case 'fin-field':
         return input(target)
+      case 'fin-expense-month':
+        if (validMonth(target.value)) expenseMonth = target.value
+        break
       case 'fin-month':
         if (validMonth(target.value)) month = target.value
         break
@@ -613,6 +777,16 @@ export function createFinance(app) {
             ' in total.'
         ]
       ]
+    } else if (view === 'expenses') {
+      const picked = expenseMonth || monthOf(dateNow())
+      const summary = spendingForMonth(app.data, picked)
+      details = [
+        [
+          monthLabel(picked),
+          app.eur(summary.total / 100) + ' recorded across purchases and paid bills.'
+        ],
+        ['Purchases', summary.purchases.length + ' logged for ' + app.eur(summary.spent / 100) + '.']
+      ]
     } else if (view === 'worth') {
       const s = selected(),
         oldest = s && [...s.holdings].sort((a, b) => a.valuedAt.localeCompare(b.valuedAt))[0]
@@ -636,6 +810,7 @@ export function createFinance(app) {
       .join('')
   }
   function leave() {
+    expenseDraft = null
     billDraft = null
     snapshotDraft = null
     revealed = false
@@ -643,7 +818,14 @@ export function createFinance(app) {
     paymentDate = ''
   }
   return {
-    render: (view) => (view === 'bills' ? billsView() : view === 'worth' ? worthView() : ''),
+    render: (view) =>
+      view === 'bills'
+        ? billsView()
+        : view === 'expenses'
+          ? expensesView()
+          : view === 'worth'
+            ? worthView()
+            : '',
     click,
     change,
     input,

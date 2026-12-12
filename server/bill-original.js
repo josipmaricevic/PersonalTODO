@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto'
 
 export const billPdfLimit = 3 * 1024 * 1024
 export function hasOccurrence(data, billId, month) {
+  // The empty month is reserved for a unique purchase. Its receipt follows date corrections.
+  if (month === '') return data.expenses?.some((e) => e.id === billId) ?? false
   const b = data.bills.find((b) => b.id === billId)
   return Boolean(
     b &&
@@ -12,14 +14,15 @@ export function hasOccurrence(data, billId, month) {
 
 export async function billOriginalApi(request, store, json) {
   const q = new URL(request.url).searchParams
-  const billId = q.get('billId'),
-    month = q.get('month')
+  const expense = q.has('expenseId')
+  const billId = q.get(expense ? 'expenseId' : 'billId'),
+    month = expense ? '' : q.get('month')
   if (
     !/^[a-zA-Z0-9][a-zA-Z0-9:_@.-]{0,159}$/.test(billId || '') ||
-    !/^\d{4}-(0[1-9]|1[0-2])$/.test(month || '')
+    (expense ? q.has('billId') || q.has('month') : !/^\d{4}-(0[1-9]|1[0-2])$/.test(month || ''))
   )
-    return json({ error: 'Choose a bill and payment month.' }, 400)
-  const missing = () => json({ error: 'No original PDF for this payment.' }, 404)
+    return json({ error: 'Choose an expense or a bill and payment month.' }, 400)
+  const missing = () => json({ error: 'No original PDF for this entry.' }, 404)
   if (request.method === 'GET') {
     const bytes = await store.billOriginal(billId, month)
     if (!bytes) return missing()
@@ -28,7 +31,8 @@ export async function billOriginalApi(request, store, json) {
         'content-type': 'application/pdf',
         'content-length': String(bytes.byteLength),
         'content-disposition':
-          (q.get('download') === '1' ? 'attachment' : 'inline') + '; filename="bill-' + month + '.pdf"',
+          (q.get('download') === '1' ? 'attachment' : 'inline') +
+          (expense ? '; filename="receipt.pdf"' : '; filename="bill-' + month + '.pdf"'),
         'cache-control': 'private, no-store',
         'x-content-type-options': 'nosniff',
         'referrer-policy': 'no-referrer',
@@ -62,7 +66,7 @@ export async function billOriginalApi(request, store, json) {
     : json(
         {
           error:
-            'The bill changed or already has a different original. Refresh Bills and review the entry.'
+            'The entry changed or already has a different original. Refresh your workspace and review it.'
         },
         409
       )

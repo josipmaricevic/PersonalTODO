@@ -12,6 +12,7 @@ export function emptyWorkspace() {
     projects: [],
     bills: [],
     payments: [],
+    expenses: [],
     snapshots: [],
     reports: [],
     activityHistory: []
@@ -120,6 +121,24 @@ export function validate(w) {
     'bill'
   )
   records(w.payments, { billId: id, month, paidAt: date, cents: integer(1) }, 'payment')
+  // Older version-one workspaces acquire this collection on their first purchase.
+  if (w.expenses !== undefined) {
+    records(
+      w.expenses,
+      {
+        title: text(120),
+        area: text(100),
+        date,
+        cents: integer(1, 1_000_000_000),
+        note: text(500, true),
+        usual: integer(0, 1000),
+        high: integer(0, 1000)
+      },
+      'expense'
+    )
+    for (const e of w.expenses)
+      check(e.usual ? e.high >= e.usual : e.high === 0, 'Invalid monthly expense estimate')
+  }
   records(w.snapshots, { date, holdings: Array.isArray }, 'snapshot', 10000)
   for (const s of w.snapshots)
     records(

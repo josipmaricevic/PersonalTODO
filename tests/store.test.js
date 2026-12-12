@@ -54,3 +54,32 @@ test('rejects invalid and duplicate records and broken bill links', () => {
   w.bills[0].day = 32
   assert.throws(() => validate(w))
 })
+
+test('expenses are optional for older workspaces and have valid amounts, dates and estimates', () => {
+  const w = emptyWorkspace()
+  delete w.expenses
+  validate(w)
+  const e = {
+    id: 'a',
+    date: '2026-01-01',
+    title: 'Lunch',
+    area: 'Family',
+    note: '',
+    usual: 0,
+    high: 0,
+    cents: 100
+  }
+  w.expenses = [e]
+  validate(w)
+  for (const patch of [
+    { date: 'not a date' },
+    { cents: 1.55 },
+    { cents: 0 },
+    { usual: 2, high: 1 },
+    { usual: 0, high: 1 },
+    { note: 3 }
+  ]) {
+    assert.throws(() => validate({ ...w, expenses: [{ ...e, ...patch }] }))
+  }
+  assert.throws(() => validate({ ...w, expenses: [e, e] }))
+})

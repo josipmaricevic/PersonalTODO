@@ -81,13 +81,17 @@ export async function api(
   if (path !== '/api/workspace') return json({ error: 'Unknown API route.' }, 404)
   if (method === 'HEAD')
     return new Response(null, { status: 204, headers: { 'cache-control': 'private, no-store' } })
-  if (method === 'GET')
+  if (method === 'GET') {
+    const workspace = await readWorkspace(store)
+    const originals = await store.listBillOriginals()
     return json({
-      ...(await readWorkspace(store)),
-      billOriginals: await store.listBillOriginals(),
+      ...workspace,
+      billOriginals: originals.filter((r) => r.month !== ''),
+      expenseOriginals: originals.filter((r) => r.month === '').map((r) => r.billId),
       demo,
       authenticated: Boolean(password)
     })
+  }
   if (method !== 'PUT') return json({ error: 'Method not allowed.' }, 405, { allow: 'GET, HEAD, PUT' })
   let payload
   try {
@@ -109,7 +113,7 @@ export async function api(
     return json(
       {
         error:
-          'Keep the payment months that have original PDFs. End the schedule after the last attached payment.'
+          'Keep expenses and bill payment months with attached PDFs. End a schedule after the last attached payment.'
       },
       422
     )

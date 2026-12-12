@@ -58,7 +58,7 @@ try {
   await q('#login button').click()
   await q('#tab-desk').waitFor()
   await q('#sb-desk canvas').first().waitFor({ state: 'attached' })
-  assert.equal(await q('[role=tab]').count(), 6)
+  assert.equal(await q('[role=tab]').count(), 7)
   assert.equal(await page.title(), 'Action desk · Dretva')
   assert.equal((await q('.sd-brand').innerText()).trim(), 'Dretva')
   const [backup] = await Promise.all([page.waitForEvent('download'), q('[data-global=backup]').click()])
@@ -173,6 +173,41 @@ try {
   await bulk.close()
   await page.reload()
   await originalBill.waitFor()
+  const preExpense = db.read().data
+  await tab('expenses')
+  await click('fin-expense-new')
+  await filled('[data-field=title]', 'Test vehicle fuel')
+  await filled('[data-field=euros]', '80.25')
+  await q('[data-field=area]').selectOption({ label: 'Vehicles' })
+  await filled('[data-field=note]', 'Test station · 50 L')
+  await filled('[data-field=usual]', '1')
+  await filled('[data-field=high]', '2')
+  await click('fin-expense-save')
+  await waitForText('#sd-body', '€80.25 – €160.50')
+  const afterExpense = db.read().data
+  assert.equal(afterExpense.expenses.length, 1)
+  for (const key of ['bills', 'tasks', 'payments', 'billReminders'])
+    assert.deepEqual(afterExpense[key], preExpense[key])
+  await q('.fin-purchase input[type=file]').setInputFiles({
+    name: 'receipt.pdf',
+    mimeType: 'application/pdf',
+    buffer: exampleLabPdf()
+  })
+  await q('.fin-purchase a').waitFor()
+  await page.reload()
+  const [receiptReader] = await Promise.all([ctx.waitForEvent('page'), q('.fin-purchase a').click()])
+  await receiptReader.locator('[data-reader-ready="pdf"]').waitFor()
+  assert.equal(await receiptReader.title(), 'Original receipt · Dretva')
+  assert.equal(await receiptReader.locator('#reader-back').getAttribute('href'), '/#expenses')
+  await receiptReader.close()
+  await page.screenshot({ path: 'artifacts/expenses.png', fullPage: true })
+  await click('fin-expense-next')
+  await waitForText('#sd-body', 'No purchases recorded')
+  await click('fin-expense-again')
+  assert.equal(await q('[data-field=title]').inputValue(), 'Test vehicle fuel')
+  assert.equal(await q('[data-field=euros]').inputValue(), '')
+  await click('fin-cancel')
+  await click('fin-expense-prev')
   await tab('worth')
   await click('fin-reveal')
   await waitForText('#sd-body', '745,000')
@@ -200,8 +235,10 @@ try {
   const { original: originalURL, viewURL } = await checkHealth(page, base)
   for (const width of [1024, 736, 390, 320]) {
     await page.setViewportSize({ width, height: 844 })
-    for (const v of ['desk', 'projects', 'bills', 'worth', 'reports', 'health']) {
+    for (const v of ['desk', 'projects', 'bills', 'expenses', 'worth', 'reports', 'health']) {
       await tab(v)
+      if (v === 'expenses' && width === 390)
+        await page.screenshot({ path: 'artifacts/expenses-mobile.png', fullPage: true })
       await q('#sd-body').waitFor()
       assert(
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
@@ -233,7 +270,7 @@ try {
   await viewer.close()
   assert.deepEqual(errors, [])
   console.log(
-    'PASS: capture, projects, bills, portfolio snapshots, archived reports across reload, owner-only sign-in and logout, health archive and trends, protected originals, six responsive tabs, and instrument mounted. No page errors.'
+    'PASS: capture, projects, bills, portfolio snapshots, archived reports across reload, owner-only sign-in and logout, health archive and trends, protected originals, seven responsive tabs including expenses, and instrument mounted. No page errors.'
   )
 } finally {
   await browser?.close()
