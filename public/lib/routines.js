@@ -29,17 +29,41 @@ export function latestCompletions(tasks) {
   return latest
 }
 
-// A routine keeps the same task ID for editing and project links. Completed
-// occurrences are independent, immutable records for history and reports.
-export function finishRoutine(tasks, task, day, makeId) {
-  const last = latestCompletions(tasks).get(task.id)
-  if (last && last.doneAt >= day) throw Error('Already recorded. Choose a later completion date.')
+// New entries must follow the latest record. Corrections can move only that
+// record, and must stay after the preceding one.
+export function completionBounds(tasks, task, recordId = '') {
+  if (!task?.repeatWeeks) throw Error('This routine is no longer active.')
+  let latest,
+    previous = ''
+  for (const t of tasks) {
+    if (t.routineId !== task.id) continue
+    if (!latest || t.doneAt > latest.doneAt) latest = t
+    if (t.id !== recordId && t.doneAt > previous) previous = t.doneAt
+  }
+  if (recordId && latest?.id !== recordId) throw Error('Only the latest completion date can be changed.')
+  return { min: previous ? addDays(previous, 1) : '', record: recordId ? latest : null }
+}
+
+export function nextRoutineDue(task, day) {
   const due = addDays(day, 7 * task.maxWeeks)
   if (!validDate(due)) throw Error('The next date is outside the calendar.')
-  const { repeatWeeks, maxWeeks, ...old } = task
-  tasks.push({ ...old, id: makeId(), routineId: task.id, doneAt: day })
+  return due
+}
+
+export function finishRoutine(tasks, task, day, { today, makeId, recordId }) {
+  const { min, record } = completionBounds(tasks, task, recordId)
+  if (!validDate(day) || !validDate(today) || day > today)
+    throw Error('Choose a completion date up to today.')
+  if (day < min) throw Error('Already recorded. Choose a later completion date.')
+  const due = nextRoutineDue(task, day)
+  if (record) {
+    record.doneAt = day
+  } else {
+    const { repeatWeeks, maxWeeks, ...old } = task
+    tasks.push({ ...old, id: makeId(), routineId: task.id, doneAt: day })
+    task.remindAt = ''
+  }
   task.due = due
-  task.remindAt = ''
 }
 
 export function canUndo(current, last) {

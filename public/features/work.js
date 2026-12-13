@@ -1,8 +1,10 @@
 import { addDays, fmt, validDate } from '../lib/dates.js'
 import {
   canUndo,
+  completionBounds,
   finishRoutine,
   latestCompletions,
+  nextRoutineDue,
   opensOn,
   undoRoutine,
   validRoutine
@@ -186,7 +188,7 @@ export function setTaskComplete(draft, id, date, makeId = () => crypto.randomUUI
     return undoRoutine(draft.tasks, task)
   }
   if (task.repeatWeeks) {
-    if (day) finishRoutine(draft.tasks, task, day, makeId)
+    if (day) finishRoutine(draft.tasks, task, day, { today: day, makeId })
     return
   }
   task.doneAt = day
@@ -280,6 +282,7 @@ export function createWork(app) {
     captureDraft = null,
     edit = null,
     billDraft = null,
+    dateDraft = null,
     busy = false
   const model = () => deskModel(app.data, app.today(), app.area || 'All', context)
   const empty = (msg) => `<p class="sd-empty">${esc(msg)}</p>`
@@ -405,7 +408,7 @@ export function createWork(app) {
     const wall = reminderWallTime(t.remindAt)
     return repeat + ` · Reminder ${esc(shortDate(wall.slice(0, 10)))} ${esc(wall.slice(11))}`
   }
-  const billDate = (d) =>
+  const displayDate = (d) =>
     d.slice(0, 4) === app.today().slice(0, 4)
       ? shortDate(d)
       : fmt(d, { day: 'numeric', month: 'short', year: 'numeric' })
@@ -413,19 +416,82 @@ export function createWork(app) {
   const billOpen = (b) => billDraft?.billId === b.billId && billDraft?.month === b.month
   function billToggle(b) {
     const wall = reminderWallTime(b.remindAt),
-      time = wall ? `${billDate(wall.slice(0, 10))} ${wall.slice(11)}` : ''
-    return `<button type="button" class="sd-inline-reminder" ${billAttrs('toggle', b)} aria-expanded="${billOpen(b)}" aria-label="${esc((time ? 'Edit reminder for ' : 'Remind me about ') + b.title + ' due ' + billDate(b.due))}">${time ? 'Reminder ' + esc(time) : 'Remind me'}</button>`
+      time = wall ? `${displayDate(wall.slice(0, 10))} ${wall.slice(11)}` : ''
+    return `<button type="button" class="sd-inline-reminder" ${billAttrs('toggle', b)} aria-expanded="${billOpen(b)}" aria-label="${esc((time ? 'Edit reminder for ' : 'Remind me about ') + b.title + ' due ' + displayDate(b.due))}">${time ? 'Reminder ' + esc(time) : 'Remind me'}</button>`
   }
   function billForm(b) {
-    return `<form class="sd-review work-bill-reminder" data-work-form="bill-reminder" aria-label="${esc('Reminder for ' + b.title + ' due ' + billDate(b.due))}">
+    return `<form class="sd-review work-bill-reminder" data-work-form="bill-reminder" aria-label="${esc('Reminder for ' + b.title + ' due ' + displayDate(b.due))}">
     ${input('billTime', 'Remind me (Zagreb time)', 'datetime-local', billDraft.wall, 'required id="work-bill-time"')}
     <div class="work-actions"><button type="submit" class="sd-rowact" ${billAttrs('save', b)}>Save reminder</button><button type="button" class="sd-rowact" ${billAttrs('snooze', b)}>${b.remindAt ? 'Snooze 1 hour' : 'In 1 hour'}</button>${b.remindAt ? `<button type="button" class="sd-inline" ${billAttrs('clear', b)}>Clear reminder</button>` : ''}<button type="button" class="sd-inline" ${billAttrs('toggle', b)}>Cancel</button></div>
-    <small>Only this bill occurrence. Due ${esc(billDate(b.due))}.</small><p class="sd-err" data-work-error role="alert"></p></form>`
+    <small>Only this bill occurrence. Due ${esc(displayDate(b.due))}.</small><p class="sd-err" data-work-error role="alert"></p></form>`
   }
   function routineDates(t) {
     return t.repeatWeeks === t.maxWeeks
       ? 'Due ' + shortDate(t.due)
       : shortDate(opensOn(t)) + ' – ' + shortDate(t.due)
+  }
+  function dateToggle(t, last) {
+    const recordId = t.routineId ? t.id : last?.doneAt === app.today() ? last.id : ''
+    const label = recordId ? 'Change date' : 'Done on…'
+    return `<button type="button" class="sd-inline-reminder" ${attrs('routine-date', t.id)} data-record="${esc(recordId)}" aria-expanded="${dateDraft?.id === t.id}" aria-label="${esc(label + ' · ' + t.title)}">${label}</button>`
+  }
+  function previewDate() {
+    const { task, day, min } = dateDraft
+    if (!validDate(day) || day < min || day > app.today()) return ''
+    const next = { ...task, due: nextRoutineDue(task, day) }
+    const start = opensOn(next)
+    return start === next.due
+      ? 'Next due ' + displayDate(next.due)
+      : 'Next window · ' + displayDate(start) + ' – ' + displayDate(next.due)
+  }
+  function dateEditor(t) {
+    if (dateDraft?.id !== t.id) return ''
+    const { day, min, task, recordId } = dateDraft
+    return `<form class="sd-review work-completion" data-work-form="routine-date" aria-label="Completion date for ${esc(task.title)}">
+      ${input('completedOn', 'Completed on', 'date', day, `id="work-completed-on" required max="${app.today()}" ${min ? 'min="' + min + '"' : ''}`)}
+      <div class="work-actions">
+        <button type="submit" class="sd-rowact" ${attrs('save-date', t.id)}>Save date</button>
+        ${button('cancel-date', 'Cancel', t.id, 'sd-inline')}
+      </div>
+      <output for="work-completed-on">${esc(previewDate())}</output>
+      ${recordId && task.remindAt ? '<small>The timed reminder will stay at its current date and time.</small>' : ''}
+    </form>`
+  }
+  function toggleDate(el) {
+    const { id, record } = el.dataset
+    if (dateDraft?.id === id || el.dataset.do === 'work-cancel-date') {
+      dateDraft = null
+      refresh()
+      refocus('routine-date', id)
+      return
+    }
+    const row = getTask(id)
+    const task = row.routineId ? getTask(row.routineId) : row
+    const { min, record: prior } = completionBounds(app.data.tasks, task, record)
+    const yesterday = addDays(app.today(), -1)
+    dateDraft = {
+      id,
+      task,
+      recordId: record,
+      min,
+      day: prior?.doneAt || (yesterday < min ? app.today() : yesterday)
+    }
+    refresh('#work-completed-on')
+  }
+  async function saveCompletion(form) {
+    if (!dateDraft || !form.reportValidity()) return
+    const { task, recordId } = dateDraft
+    const day = form.elements.completedOn.value
+    let message
+    const saved = await app.mutate((draft) => {
+      const current = find(draft.tasks, task.id, 'routine')
+      finishRoutine(draft.tasks, current, day, { today: app.today(), makeId: app.id, recordId })
+      message = 'Completed ' + displayDate(day) + '. Next · ' + routineDates(current)
+    })
+    if (saved) {
+      refocus('edit-task', task.id)
+      app.notice(message)
+    }
   }
   function routines(d) {
     if (!d.routines.length) return ''
@@ -435,10 +501,10 @@ export function createWork(app) {
         .map((t) => {
           const last = d.latest.get(t.id)
           return `<div class="sd-task">
-          <button type="button" class="sd-check" ${attrs('done', t.id)} aria-label="Complete ${esc(t.title)}" ${last?.doneAt === app.today() ? 'disabled' : ''}></button>
-          <div>${editTaskTitle(t)}<span class="sd-sub">${tag(t.area)}${reminderText(t)}${last ? ' · Last done ' + esc(shortDate(last.doneAt)) : ''}</span></div>
+          <button type="button" class="sd-check" ${attrs('done', t.id)} aria-label="Complete ${esc(t.title)}" ${last?.doneAt === app.today() || dateDraft?.task.id === t.id ? 'disabled' : ''}></button>
+          <div>${editTaskTitle(t)}<span class="sd-sub">${tag(t.area)}${reminderText(t)}${last ? ' · Last done ' + esc(shortDate(last.doneAt)) : ''} ${dateToggle(t, last)}</span></div>
           <span class="work-next-date">${esc(routineDates(t))}</span>
-        </div>`
+        </div>${dateEditor(t)}`
         })
         .join('')}
     </section>`
@@ -462,7 +528,7 @@ export function createWork(app) {
                   ? 'Last done ' + shortDate(last.doneAt)
                   : contexts[item.context][0],
             bill
-              ? billDate(item.due)
+              ? displayDate(item.due)
               : ready
                 ? 'By ' + shortDate(item.due)
                 : item.repeatWeeks
@@ -475,8 +541,10 @@ export function createWork(app) {
             ? `<button type="button" class="sd-rowact" ${attrs('pay', item.billId)} data-month="${esc(item.month)}">Record paid</button>`
             : reply
               ? button('reply', 'Record reply', item.id)
-              : button('done', 'Done', item.id)
-          return `<div class="sd-urgent-row"><span class="sd-flag${late ? ' late' : ready ? ' work-ready' : ''}">${late ? 'Overdue' : ready ? 'Ready' : 'Due today'}</span><div class="sd-contents">${item.kind === 'task' ? editTaskTitle(item) : `<strong class="sd-row-title">${esc(item.title)}</strong>`}<span class="sd-sub">${sub}${bill ? ' ' + billToggle(item) : item.kind === 'task' ? reminderText(item) : ''}</span></div>${act}</div>${bill && billOpen(item) ? billForm(item) : ''}`
+              : dateDraft?.task.id === item.id
+                ? ''
+                : button('done', 'Done', item.id)
+          return `<div class="sd-urgent-row"><span class="sd-flag${late ? ' late' : ready ? ' work-ready' : ''}">${late ? 'Overdue' : ready ? 'Ready' : 'Due today'}</span><div class="sd-contents">${item.kind === 'task' ? editTaskTitle(item) : `<strong class="sd-row-title">${esc(item.title)}</strong>`}<span class="sd-sub">${sub}${bill ? ' ' + billToggle(item) : item.kind === 'task' ? reminderText(item) : ''}${item.repeatWeeks ? ' ' + dateToggle(item, last) : ''}</span></div>${act}</div>${bill && billOpen(item) ? billForm(item) : item.repeatWeeks ? dateEditor(item) : ''}`
         })
         .join('') || empty('Nothing overdue or due today. Your next actions are below.')
     }</section>`
@@ -489,9 +557,9 @@ export function createWork(app) {
     const active = new Map(app.data.tasks.filter((t) => t.repeatWeeks).map((t) => [t.id, t]))
     return d.completed
       .map((t) => {
-        const undo =
-          !t.routineId || (d.latest.get(t.routineId) === t && canUndo(active.get(t.routineId), t))
-        return `<div class="sd-history"><div>${t.routineId ? esc(t.title) : editTaskTitle(t)}<span class="sd-sub">${tag(t.area)} · Completed ${esc(shortDate(t.doneAt))}</span></div>${undo ? button('reopen', 'Reopen', t.id, 'sd-inline') : ''}</div>`
+        const latest = d.latest.get(t.routineId) === t && active.has(t.routineId)
+        const undo = !t.routineId || (latest && canUndo(active.get(t.routineId), t))
+        return `<div class="sd-history"><div>${t.routineId ? esc(t.title) : editTaskTitle(t)}<span class="sd-sub">${tag(t.area)} · Completed ${esc(shortDate(t.doneAt))}${latest ? ' ' + dateToggle(t) : ''}</span></div>${undo ? button('reopen', 'Reopen', t.id, 'sd-inline') : ''}</div>${latest ? dateEditor(t) : ''}`
       })
       .join('')
   }
@@ -623,6 +691,9 @@ export function createWork(app) {
   }
   function render(view) {
     if (!['desk', 'projects'].includes(view)) return ''
+    // A save, refresh or revision conflict replaces the task objects. Never
+    // submit a date opened against an earlier version of this routine.
+    if (dateDraft && getTask(dateDraft.task.id) !== dateDraft.task) dateDraft = null
     const editHtml = edit?.view === view ? editor() : ''
     if (view === 'projects') return editHtml + projects()
     const d = model()
@@ -636,7 +707,12 @@ export function createWork(app) {
     if (!form) return false
     const values = readForm(form)
     if (form.dataset.workForm === 'capture') captureDraft = values
-    else if (form.dataset.workForm === 'bill-reminder') {
+    else if (form.dataset.workForm === 'routine-date') {
+      if (dateDraft) {
+        dateDraft.day = values.completedOn
+        form.querySelector('output').textContent = previewDate()
+      }
+    } else if (form.dataset.workForm === 'bill-reminder') {
       if (billDraft) billDraft.wall = values.billTime
     } else if (edit) edit.values = values
     const errorEl = form.querySelector('[data-work-error]')
@@ -791,7 +867,7 @@ export function createWork(app) {
       app.notice(
         instant
           ? 'Bill reminder set for ' +
-              billDate(reminderWallTime(instant).slice(0, 10)) +
+              displayDate(reminderWallTime(instant).slice(0, 10)) +
               ' at ' +
               reminderWallTime(instant).slice(11) +
               ' Zagreb time.'
@@ -809,6 +885,10 @@ export function createWork(app) {
     const a = action.slice(5),
       id = el.dataset.id || ''
     if (busy) return true
+    if (a === 'routine-date' || a === 'cancel-date') {
+      toggleDate(el)
+      return true
+    }
     if (a === 'bill-toggle') {
       toggleBill(id, el.dataset.month)
       return true
@@ -870,6 +950,10 @@ export function createWork(app) {
     busy = true
     el.disabled = true
     try {
+      if (a === 'save-date') {
+        await saveCompletion(el.form)
+        return true
+      }
       if (['bill-save', 'bill-clear', 'bill-snooze'].includes(a)) {
         await changeBillReminder(a, el)
         return true
@@ -920,5 +1004,16 @@ export function createWork(app) {
     }
     return true
   }
-  return { render, click, change, input: stash, brief, intro, capture }
+  return {
+    render,
+    click,
+    change,
+    input: stash,
+    brief,
+    intro,
+    capture,
+    leave: () => {
+      dateDraft = null
+    }
+  }
 }

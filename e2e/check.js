@@ -8,7 +8,7 @@ import { checkHealth } from './health.js'
 import { chromium } from 'playwright'
 import { createApp } from '../server/http.js'
 import { Store } from '../server/store.js'
-import { addDays, today } from '../public/lib/dates.js'
+import { addDays, fmt, today } from '../public/lib/dates.js'
 import { demoWorkspace } from '../server/demo.js'
 const directory = await mkdtemp(join(tmpdir(), 'switchboard-browser-')),
   db = new Store(join(directory, 'test.sqlite'), demoWorkspace),
@@ -113,13 +113,52 @@ try {
   const gardenRows = () => db.read().data.tasks.filter((t) => t.title === 'Feed garden beds')
   assert.equal(gardenRows().length, 2)
   assert.equal(gardenRows().find((t) => !t.doneAt).due, addDays(today(), 42))
+  const completion = q('.work-completion')
+  const dayField = completion.getByLabel('Completed on')
+  const saveDate = completion.getByRole('button', { name: 'Save date' })
+  await q('.work-routines').getByText('Change date').click()
+  assert.equal(await dayField.inputValue(), today())
+  await dayField.fill(addDays(today(), -1))
+  await saveDate.click()
+  await completion.waitFor({ state: 'detached' })
+  assert.equal(gardenRows().length, 2)
+  assert.equal(gardenRows().find((t) => !t.doneAt).due, addDays(today(), 41))
   await click('work-history')
   await q('.sd-history').filter({ hasText: 'Feed garden beds' }).getByText('Reopen').click()
   await garden.waitFor()
   assert.equal(gardenRows().length, 1)
   await click('work-history')
-  await garden.getByRole('button', { name: 'Done', exact: true }).click()
+  await garden.getByText('Done on…').click()
+  assert.equal(await dayField.inputValue(), addDays(today(), -1))
+  assert.equal(await dayField.getAttribute('max'), today())
+  await dayField.fill(addDays(today(), 1))
+  await saveDate.click()
+  assert.equal(gardenRows().length, 1)
+  await dayField.fill(addDays(today(), -3))
+  const dateText = (day) => fmt(day, { day: 'numeric', month: 'short' })
+  await waitForText('.work-completion output', dateText(addDays(today(), 25)))
+  await waitForText('.work-completion output', dateText(addDays(today(), 39)))
+  await completion.screenshot({ path: 'artifacts/completion.png' })
+  await saveDate.click()
   await waitForText('.work-routines', 'Last done')
+  assert.equal(gardenRows().find((t) => t.doneAt).doneAt, addDays(today(), -3))
+  assert.equal(gardenRows().find((t) => !t.doneAt).due, addDays(today(), 39))
+  await q('.work-routines').getByText('Done on…').click()
+  assert.equal(await dayField.getAttribute('min'), addDays(today(), -2))
+  await dayField.fill(addDays(today(), -3))
+  await saveDate.click()
+  assert.equal(gardenRows().length, 2)
+  await completion.getByText('Cancel').click()
+  await click('work-history')
+  await q('.sd-history').filter({ hasText: 'Feed garden beds' }).getByText('Change date').click()
+  assert.equal(await dayField.inputValue(), addDays(today(), -3))
+  await dayField.fill(addDays(today(), -2))
+  await saveDate.click()
+  await completion.waitFor({ state: 'detached' })
+  await page.reload()
+  await waitForText('.work-routines', 'Last done ' + dateText(addDays(today(), -2)))
+  assert.equal(gardenRows().length, 2)
+  assert.equal(gardenRows().find((t) => !t.doneAt).due, addDays(today(), 40))
   await q('.work-routines').screenshot({ path: 'artifacts/routines.png' })
   await tab('projects')
   await click('work-new-project')
@@ -271,6 +310,10 @@ try {
     }
     if (width === 390) {
       await tab('desk')
+      await q('.work-routines').getByText('Done on…').click()
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+      await q('.work-routines').screenshot({ path: 'artifacts/completion-mobile.png' })
+      await completion.getByText('Cancel').click()
       await q('.work-routines').screenshot({ path: 'artifacts/routines-mobile.png' })
       await page.getByRole('button', { name: 'Edit Feed garden beds' }).click()
       assert.equal(await q('.work-editor [name=maxWeeks]').inputValue(), '6')
@@ -300,7 +343,7 @@ try {
   await viewer.close()
   assert.deepEqual(errors, [])
   console.log(
-    'PASS: capture, completion-based routines and undo, projects, bills, portfolio snapshots, archived reports across reload, owner-only sign-in and logout, health archive and trends, protected originals, seven responsive tabs including expenses, and instrument mounted. No page errors.'
+    'PASS: capture, routine dates, corrections and undo, projects, bills, portfolio snapshots, archived reports across reload, owner-only sign-in and logout, health archive and trends, protected originals, seven responsive tabs including expenses, and instrument mounted. No page errors.'
   )
 } finally {
   await browser?.close()

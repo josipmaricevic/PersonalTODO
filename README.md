@@ -37,7 +37,9 @@ Dretva uses the Europe/Zagreb calendar for deadlines and reports. Data is saved 
 
 In **Capture task**, choose **Repeat → Weeks after completion**. Set the due date to the latest date for the first occurrence. Enter a week count for a fixed interval or add a maximum for a flexible window. For example, 2 and 3 puts a task in **Needs attention** one week before the deadline. It becomes overdue the day after the deadline.
 
-**Upcoming routines** shows future dates. Mark a routine done to log it in Reports and calculate the next dates from the day you finished. Missed weeks never create a backlog. Use **Completed → Reopen** to undo the latest completion before rescheduling. Change **Repeat** to **Does not repeat** to keep just the current task. Optional timed reminders apply to the current occurrence only.
+Use **Done** or the checkbox for today. If you forgot to log a routine, choose **Done on…** in **Needs attention** or **Upcoming routines**. Pick the actual completion date, check the next date or window, then select **Save date**. Reports use the date you picked. Missed weeks never create a backlog.
+
+To correct the latest entry, open **Completed → Change date**. This recalculates the schedule without creating another entry. The date must be after the previous completion and no later than today in Zagreb. Use **Reopen** to undo the latest completion before rescheduling. Change **Repeat** to **Does not repeat** to keep just the current task. Optional timed reminders apply to the current occurrence only.
 
 ## Track purchases
 

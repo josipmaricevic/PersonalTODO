@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { finishRoutine, opensOn } from '../public/lib/routines.js'
 import { emptyWorkspace, validate } from '../server/model.js'
 import { createWork, deskModel, saveTask, setTaskComplete } from '../public/features/work.js'
 import { activityRows } from '../public/features/reports.js'
@@ -116,4 +117,52 @@ test('weekly schedules require valid integer weeks, a deadline, and no competing
   assert.equal(d.tasks[0].maxWeeks, 1)
   setTaskComplete(d, 'item', '2026-12-29', () => 'last')
   assert.equal(d.tasks.find((t) => !t.doneAt).due, '2027-01-05')
+})
+
+test('logging a missed day uses the actual date for both ends of a window and report periods', () => {
+  const d = example()
+  const t = d.tasks[0]
+  finishRoutine(d.tasks, t, '2026-12-31', { today: '2027-01-03', makeId: () => 'first' })
+  assert.equal(t.due, '2027-02-11')
+  assert.equal(opensOn(t), '2027-01-28')
+  assert.equal(activityRows(d, { start: '2026-12-01', through: '2026-12-31' }).length, 1)
+  assert.equal(activityRows(d, { start: '2027-01-01', through: '2027-01-03' }).length, 0)
+  assert.equal(validate(d), d)
+})
+
+test('correcting the latest completion moves the next date without adding another record', () => {
+  const d = example({ repeatWeeks: 1, maxWeeks: 1 })
+  const t = d.tasks[0]
+  setTaskComplete(d, t.id, '2027-03-16', () => 'first')
+  setTaskComplete(d, t.id, '2027-03-31', () => 'second')
+  const correct = (date, recordId = 'second') =>
+    finishRoutine(d.tasks, t, date, { today: '2027-03-31', recordId })
+  const before = structuredClone(d)
+  for (const date of ['2027-04-01', '2027-03-16', '2027-03-15', '2027-02-30', ''])
+    assert.throws(() => correct(date))
+  assert.throws(() => correct('2027-03-17', 'first'), /latest/)
+  assert.throws(() => finishRoutine(d.tasks, t, '2027-04-01', { today: '2027-03-31' }))
+  assert.deepEqual(d, before)
+  correct('2027-03-25')
+  assert.equal(d.tasks.length, 3)
+  assert.equal(d.tasks[2].doneAt, '2027-03-25')
+  assert.equal(d.tasks[2].id, 'second')
+  assert.equal(t.due, '2027-04-01')
+  assert.equal(validate(d), d)
+  setTaskComplete(d, 'second', '')
+  assert.equal(t.due, '2027-03-23')
+  assert.equal(d.tasks.length, 2)
+})
+
+test('an imported starting date can be corrected without creating a completion or changing a timed reminder', () => {
+  const d = example()
+  const t = d.tasks[0]
+  setTaskComplete(d, t.id, '2026-12-08', () => 'start')
+  d.tasks[1].due = ''
+  t.remindAt = '2027-01-04T10:00:00.000Z'
+  finishRoutine(d.tasks, t, '2026-12-06', { today: '2026-12-13', recordId: 'start' })
+  assert.equal(t.due, '2027-01-17')
+  assert.equal(opensOn(t), '2027-01-03')
+  assert.equal(t.remindAt, '2027-01-04T10:00:00.000Z')
+  assert.equal(d.tasks.length, 2)
 })
