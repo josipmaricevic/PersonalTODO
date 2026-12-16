@@ -520,3 +520,57 @@
 #sb-desk .hl-copy-note {
   margin: 14px 19px 0;
 }
+#sb-desk .hl-toolbar {
+  flex-wrap: wrap;
+}
+#sb-desk .hl-import {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  cursor: pointer;
+}
+#sb-desk .hl-import input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+#sb-desk .hl-import:focus-within {
+  outline: 2px solid var(--hl-accent);
+  outline-offset: 3px;
+}
+#sb-desk .hl-findings > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  color: var(--soft);
+  font-size: 13px;
+}
+#sb-desk .hl-findings strong,
+#sb-desk .hl-outside {
+  color: var(--amber);
+}
+#sb-desk .hl-findings strong {
+  font: 600 14px/1.5 var(--mono);
+}
+#sb-desk .hl-measurements .hl-link {
+  min-height: 0;
+  text-align: left;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  display: inline;
+}
+#sb-desk .hl-baseline {
+  margin-top: 12px;
+}
+@media (max-width: 620px) {
+  #sb-desk .hl-import {
+    min-height: 42px;
+  }
+}

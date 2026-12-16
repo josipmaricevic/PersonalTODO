@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHealth } from '../public/features/health.js'
+import { readHealthPackage } from '../public/lib/health-import.js'
+import { pdfDigest } from '../public/lib/bill-batch.js'
 
 async function screen(t, responder) {
   const app = {
@@ -46,6 +48,47 @@ const report = {
   original: { name: 'example.pdf', type: 'application/pdf', size: 45 }
 }
 const json = (body, status = 200) => Response.json(body, { status })
+
+test('a PDF package is a validated new draft and cannot overwrite a report or silently change its file', async (t) => {
+  const bytes = Buffer.from('%PDF-test')
+  const { original, ...fields } = report
+  const pack = {
+    format: 'dretva-health-v1',
+    report: { ...fields, revision: 0 },
+    original: { name: original.name, sha: await pdfDigest(bytes), base64: bytes.toString('base64') }
+  }
+  const input = (changes = {}) => new File([JSON.stringify({ ...pack, ...changes })], 'report.json')
+  const opened = await readHealthPackage(input(), [])
+  assert.deepEqual(opened.report, pack.report)
+  assert.deepEqual(Buffer.from(await opened.file.arrayBuffer()), bytes)
+  await assert.rejects(readHealthPackage(input(), [report]), /archive already/)
+  await assert.rejects(readHealthPackage(input(), [{ ...report, id: 'other' }]), /archive already/)
+  await assert.rejects(readHealthPackage(input({ report: fields }), []))
+  await assert.rejects(readHealthPackage(input({ report: { ...pack.report, date: '2025-02-29' } }), []))
+  await assert.rejects(
+    readHealthPackage(input({ original: { ...pack.original, sha: 'a'.repeat(64) } }), [])
+  )
+  await assert.rejects(
+    readHealthPackage(input({ original: { ...pack.original, name: '../file.pdf' } }), [])
+  )
+  let posts = 0
+  const { ui, click } = await screen(t, async (_, req) => {
+    if (req.method === 'POST') posts++
+    return json({ reports: [] })
+  })
+  await ui.enter()
+  const change = () => ui.change({ dataset: { do: 'health-import' }, files: [input()] })
+  await change()
+  assert.match(ui.render(), /Nothing has been uploaded/)
+  await click('cancel')
+  assert.doesNotMatch(ui.render(), /example\.pdf/)
+  const late = change()
+  ui.leave()
+  await late
+  await ui.enter()
+  assert.doesNotMatch(ui.render(), /example\.pdf/)
+  assert.equal(posts, 0)
+})
 
 test('typing and choosing an original survive a refresh and adding another measurement', async (t) => {
   let saved

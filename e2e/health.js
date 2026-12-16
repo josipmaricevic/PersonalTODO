@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { exampleLabPdf } from './lab-pdf.js'
+import { pdfDigest } from '../public/lib/bill-batch.js'
 
 // Use generated fixture bytes only. No personal records are needed to exercise the complete archive.
 const tinyPng = Buffer.from(
@@ -100,5 +101,50 @@ export async function checkHealth(page, base) {
   await page.setViewportSize({ width: 320, height: 844 })
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
   await b('cancel').click()
+  const pack = {
+    format: 'dretva-health-v1',
+    report: {
+      id: 'demo-import',
+      revision: 0,
+      lab: 'Example Laboratory',
+      date: '2026-03-04',
+      title: 'Reviewed laboratory panel',
+      notes: 'Check with clinician.',
+      results: [
+        { name: 'Sample marker', value: '6.50', unit: 'U/L', low: '1', high: '6' },
+        { name: 'Sample marker', value: '3.2', unit: '%', low: '2', high: '5' },
+        { name: 'Culture', value: 'No growth', unit: '', low: '', high: '' }
+      ]
+    },
+    original: { name: 'example.pdf', sha: await pdfDigest(pdf), base64: pdf.toString('base64') }
+  }
+  const importFile = async () =>
+    b('import').setInputFiles({
+      name: 'reviewed.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(pack))
+    })
+  await importFile()
+  await b('save').waitFor()
+  assert.equal(await field('title').inputValue(), pack.report.title)
+  assert.equal(await result('value').inputValue(), '6.50')
+  assert.equal((await (await page.request.get(base + '/api/health')).json()).reports.length, 1)
+  await b('save').click()
+  await page.getByText('Report saved. Original PDF verified.').waitFor()
+  await page.reload()
+  await page.locator('.hl-findings').waitFor()
+  assert.equal(await page.locator('.hl-measurements tr button').count(), 2)
+  assert.match(await page.locator('.hl-measurements').innerText(), /No growth/)
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+  await page.screenshot({ path: 'artifacts/health-review-mobile.png', fullPage: true })
+  await page.setViewportSize({ width: 1400, height: 940 })
+  await page.screenshot({ path: 'artifacts/health-review-desktop.png', fullPage: true })
+  await page.locator('.hl-findings button').click()
+  await page.locator('.hl-baseline').waitFor()
+  assert.match(await page.locator('.hl-history').innerText(), /6.50 U\/L/)
+  await page.locator('[data-do="health-view"][data-view="archive"]').click()
+  await importFile()
+  await page.getByText(/in the archive already/).waitFor()
+  assert.equal((await (await page.request.get(base + '/api/health')).json()).reports.length, 2)
   return { original, viewURL }
 }

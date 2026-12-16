@@ -75,6 +75,14 @@ Open **Health → Add report** and enter the laboratory and date printed on the 
 
 **Trends** groups readings by measurement, laboratory and unit. It keeps qualified results such as `<5` and ambiguous number formats in the source report. Each plotted value links back to its report. Reference flags use the limits entered from that specific report. Use the notes to record your own observations and questions. See [MedlinePlus on comparing lab results](https://medlineplus.gov/lab-tests/how-to-understand-your-lab-results/) for background.
 
+The archive highlights results outside the printed limits. Select a numeric measurement to go straight to its history. A single date establishes a baseline. Text findings such as a culture result remain in the report.
+
+### Import a reviewed transcription with its PDF
+
+Keep the transcription, original and generated package in a private folder outside Git. The JSON transcription contains `title`, `lab`, `date` (YYYY-MM-DD), `notes` and `results`. Each result has five strings named `name`, `value`, `unit`, `low` and `high`. Preserve the lab’s precision, leave unavailable fields empty and compare with the rendered pages, including image-only text.
+
+Run `node scripts/pack-health.js fields.json original.pdf package.json` locally. The package contains unencrypted medical information. In **Health → Import report**, select the package, review the draft, then choose **Save report**. Dretva checks the PDF digest locally and again against the stored original. It rejects a repeated import with the same ID or matching title, date and lab. Delete the temporary package when finished.
+
 ## Deploy on Vercel
 
 Use the repository root, Node.js 24 and the committed Vercel configuration. The site serves `dist/` and the private API functions live in `api/`. The hosted workspace uses Neon Postgres. Set **DATABASE_URL**, **SWITCHBOARD_OWNER_EMAIL** and **SWITCHBOARD_PASSWORD** in the project environment before opening the app. Existing deployments keep the same environment variables after the rename. Missing settings leave private data inaccessible. See [the deployment and recovery guide](docs/deployment.md) for the setup, verification steps and backup options.

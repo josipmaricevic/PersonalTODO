@@ -1,5 +1,6 @@
 import { fmt, validDate } from '../lib/dates.js'
-import { rangeFlag, seriesFor } from '../lib/health.js'
+import { measurementKey, rangeFlag, seriesFor } from '../lib/health.js'
+import { readHealthPackage, verifyHealthPDF } from '../lib/health-import.js'
 
 const byteLimit = 3 * 1024 * 1024
 const allowedTypes = ['application/pdf', 'image/jpeg', 'image/png']
@@ -62,6 +63,8 @@ export function createHealth(app) {
     seriesKey = '',
     draft = null,
     copiedPanel = false,
+    importHash = '',
+    importing = null,
     file = null,
     remove = null,
     notice = '',
@@ -91,6 +94,8 @@ export function createHealth(app) {
   }
   function forgetDraft() {
     copiedPanel = false
+    importHash = ''
+    importing = null
     draft = file = null
     editError = fileError = ''
   }
@@ -146,6 +151,30 @@ export function createHealth(app) {
       if (read === req && active) {
         read = null
         app.render()
+      }
+    }
+  }
+  async function importReport(input) {
+    if (!input || draft || importing || !loaded || remove) return
+    const request = (importing = {})
+    notice = editError = ''
+    try {
+      const pack = await readHealthPackage(input, reports)
+      if (!active || importing !== request || draft || write || remove) return
+      draft = pack.report
+      file = pack.file
+      importHash = pack.sha
+      copiedPanel = false
+      fileError = ''
+      notice =
+        'Review the date, measurements and original PDF before saving. Nothing has been uploaded yet.'
+    } catch (error) {
+      if (importing === request) editError = error.message
+    } finally {
+      if (importing === request) {
+        importing = null
+        app.render()
+        focus(editError ? '[data-health-error]' : '#hl-title')
       }
     }
   }
@@ -221,12 +250,20 @@ export function createHealth(app) {
         if (write !== req || !active) return
         if (!report?.id)
           throw new Error('The save could not be confirmed. Refresh the archive before retrying.')
+        let confirmation = 'Report saved.'
+        if (importHash) {
+          const verified = await verifyHealthPDF(report.id, importHash, req.signal).catch(() => false)
+          if (write !== req || !active) return
+          confirmation = verified
+            ? 'Report saved. Original PDF verified.'
+            : 'Report saved. Open the original to check it because verification was unavailable.'
+        }
         reports = [report, ...reports.filter((r) => r.id !== report.id)]
         sortReports()
         selected = report.id
         forgetDraft()
         view = 'archive'
-        notice = 'Report saved.'
+        notice = confirmation
       }
     } catch (err) {
       if (write === req && active)
@@ -243,6 +280,8 @@ export function createHealth(app) {
     }
   }
   function beginEdit(r, repeat = false) {
+    importing = null
+    importHash = ''
     copiedPanel = repeat
     draft =
       r && !repeat
@@ -269,18 +308,40 @@ export function createHealth(app) {
     app.render()
     focus('#hl-title')
   }
+  function flagCount(r) {
+    const n = r.results.filter((row) => ['low', 'high'].includes(rangeFlag(row))).length
+    return n ? `<span class="hl-outside"> · ${n} outside range</span>` : ''
+  }
   function reportList() {
-    return `<aside class="hl-list" aria-label="Report archive"><header class="hl-subhead"><h2>Report archive</h2><span>${plural(reports.length, 'report')}</span></header><div class="hl-list-items">${reports.map((r) => button('open', `<span><strong>${e(r.title)}</strong><small>${e(r.lab)} · <time datetime="${e(r.date)}">${e(fmt(r.date))}</time></small></span>${icon('chevron-right')}`, 'hl-report', `data-id="${e(r.id)}" aria-current="${r.id === selected ? 'true' : 'false'}"`)).join('')}</div></aside>`
+    return `<aside class="hl-list" aria-label="Report archive"><header class="hl-subhead"><h2>Report archive</h2><span>${plural(reports.length, 'report')}</span></header><div class="hl-list-items">${reports.map((r) => button('open', `<span><strong>${e(r.title)}</strong><small>${e(r.lab)} · <time datetime="${e(r.date)}">${e(fmt(r.date))}</time></small><small>${plural(r.results.length, 'result')}${flagCount(r)}</small></span>${icon('chevron-right')}`, 'hl-report', `data-id="${e(r.id)}" aria-current="${r.id === selected ? 'true' : 'false'}"`)).join('')}</div></aside>`
   }
   function detail(r) {
+    const available = new Set(seriesFor([r]).map((g) => g.key))
+    const marker = (row, i) =>
+      available.has(measurementKey(row, r.lab))
+        ? button(
+            'trend',
+            e(row.name),
+            'hl-link',
+            `data-row="${i}" aria-label="View history of ${e(row.name)} in ${e(row.unit)}"`
+          )
+        : e(row.name)
+    const flags = r.results
+      .map((row, i) => {
+        const flag = rangeFlag(row)
+        if (flag !== 'high' && flag !== 'low') return ''
+        return `<div>${marker(row, i)} <strong>${e(row.value)} ${e(row.unit)}</strong> <span>${flag === 'high' ? 'Above ' + e(row.high) : 'Below ' + e(row.low)}</span></div>`
+      })
+      .filter(Boolean)
     return `<article class="hl-detail" aria-labelledby="hl-detail-title"><div class="hl-detail-head"><div><h2 id="hl-detail-title" tabindex="-1">${e(r.title)}</h2><p class="hl-meta"><time datetime="${e(r.date)}">${e(fmt(r.date))}</time><span>·</span>${e(r.lab)}</p></div><div class="hl-actions">${button('repeat', icon('layers') + 'Repeat panel')}${button('edit', icon('pencil') + 'Edit report')}${button('delete', icon('trash-2') + 'Delete', 'sd-rowact hl-danger')}</div></div>${remove ? `<div class="hl-confirm" role="group" aria-label="Confirm deletion"><strong>Delete “${e(r.title)}”?</strong><p>Its original file, measurements and notes will also be deleted. This cannot be undone.</p><div class="hl-actions">${button('cancel-delete', 'Keep report', 'sd-rowact', write ? 'disabled' : '')}${button('confirm-delete', write ? 'Deleting…' : 'Delete report', 'sd-rowact hl-danger', write ? 'disabled' : '')}</div></div>` : ''}
       <section class="hl-section"><h3>Original report</h3>${r.original ? `<div class="hl-source">${icon('notebook-pen')}<div><strong>${e(r.original.name)}</strong><small>${e(sizeText(r.original.size))}</small></div><div class="hl-actions">${originalLink(r)}${originalLink(r, true)}</div></div>` : '<p class="hl-muted">No original file attached.</p>'}</section>
+      ${flags.length ? `<section class="hl-section hl-findings"><h3>Outside the printed range · ${flags.length}</h3>${flags.join('')}</section>` : ''}
       <section class="hl-section"><h3>Measurements</h3>${
         r.results.length
           ? `<table class="hl-table hl-measurements"><thead><tr><th scope="col">Measurement</th><th scope="col">Result</th><th scope="col">Printed range</th></tr></thead><tbody>${r.results
-              .map((row) => {
+              .map((row, i) => {
                 const flag = rangeFlag(row)
-                return `<tr><th scope="row">${e(row.name)}</th><td><strong>${e(row.value)}</strong>${row.unit ? ' ' + e(row.unit) : ''}</td><td>${e(printed(row))}${flag === 'low' || flag === 'high' ? `<small class="hl-flag">${flag === 'low' ? 'Below' : 'Above'} printed range</small>` : ''}</td></tr>`
+                return `<tr><th scope="row">${marker(row, i)}</th><td><strong>${e(row.value)}</strong>${row.unit ? ' ' + e(row.unit) : ''}</td><td>${e(printed(row))}${flag === 'low' || flag === 'high' ? `<small class="hl-flag">${flag === 'low' ? 'Below' : 'Above'} printed range</small>` : ''}</td></tr>`
               })
               .join('')}</tbody></table>`
           : '<p class="hl-muted">No measurements entered. Edit this report to add results from the original.</p>'
@@ -295,7 +356,7 @@ export function createHealth(app) {
         'No measurements to plot yet',
         'Enter a numeric result, its unit and the laboratory to start a series. Text results, qualified values and ambiguous entries stay in their source reports.'
       )
-    return `<section class="hl-trends"><div class="hl-trend-head"><div><h2>Measurement trends</h2><p class="hl-muted">Each series uses one measurement, unit and laboratory. Values are shown as entered.</p></div><label class="hl-field">Measurement series<select data-do="health-series">${groups.map((g, i) => `<option value="${i}"${g.key === group.key ? ' selected' : ''}>${e(g.name)} · ${e(g.unit || 'No unit recorded')} · ${e(g.lab)}</option>`).join('')}</select></label></div><div class="hl-trend-body"><div class="hl-subhead"><div><h3>${e(group.name)}</h3><span>${e(group.unit || 'No unit recorded')} · ${e(group.lab)}</span></div><span>${plural(group.points.length, 'result')}</span></div>${comparison(group, e)}${plot(group, e)}${group.points.length === 1 ? '<p class="hl-muted">One recorded value. A second date will show change over time.</p>' : ''}<h3 class="hl-history-title">Recorded values</h3><table class="hl-table hl-history"><thead><tr><th scope="col">Date</th><th scope="col">Result</th><th scope="col">Printed range</th><th scope="col">Source report</th></tr></thead><tbody>${group.points
+    return `<section class="hl-trends"><div class="hl-trend-head"><div><h2>Measurement trends</h2><p class="hl-muted">Each series uses one measurement, unit and laboratory. Values are shown as entered.</p></div><label class="hl-field">Measurement series<select data-do="health-series">${groups.map((g, i) => `<option value="${i}"${g.key === group.key ? ' selected' : ''}>${e(g.name)} · ${e(g.unit || 'No unit recorded')} · ${e(g.lab)}</option>`).join('')}</select></label></div><div class="hl-trend-body"><div class="hl-subhead"><div><h3>${e(group.name)}</h3><span>${e(group.unit || 'No unit recorded')} · ${e(group.lab)}</span></div><span>${plural(group.points.length, 'result')}</span></div>${comparison(group, e)}${group.points[0].date === group.points.at(-1).date ? '<p class="hl-muted hl-baseline">Baseline only. A second date will show change over time.</p>' : plot(group, e)}<h3 class="hl-history-title">Recorded values</h3><table class="hl-table hl-history"><thead><tr><th scope="col">Date</th><th scope="col">Result</th><th scope="col">Printed range</th><th scope="col">Source report</th></tr></thead><tbody>${group.points
       .map((p) => {
         const r = reports.find((v) => v.id === p.id)
         return `<tr><th scope="row"><time datetime="${e(p.date)}">${e(fmt(p.date))}</time></th><td><strong>${e(p.raw)}</strong>${group.unit ? ' ' + e(group.unit) : ''}</td><td>${e(printed(p))}</td><td>${button('open', e(p.title), 'hl-link', `data-id="${e(p.id)}"`)}${r?.original ? originalLink(r, false, 'Original') : ''}</td></tr>`
@@ -340,7 +401,7 @@ export function createHealth(app) {
         : ''
     if (!loaded) return `<div class="hl-workspace">${status}</div>`
     const selectedDoc = selectedReport()
-    return `<div class="hl-workspace">${draft ? '' : `<div class="hl-toolbar"><div class="sf-filter" role="group" aria-label="Health view">${['archive', 'trends'].map((k) => button('view', k === 'archive' ? 'Archive' : 'Trends', '', `data-view="${k}" aria-pressed="${view === k}"${write ? ' disabled' : ''}`)).join('')}</div>${button('new', icon('plus') + 'Add report', 'sd-primary', write ? 'disabled' : '')}</div>`}${status}${draft ? editor() : view === 'trends' ? trendView() : selectedDoc ? `<div class="hl-archive">${reportList()}${detail(selectedDoc)}</div>` : empty('No health reports yet', 'Add a laboratory report to keep its original, measurements and your questions together.')}</div>`
+    return `<div class="hl-workspace">${draft ? '' : `<div class="hl-toolbar"><div class="sf-filter" role="group" aria-label="Health view">${['archive', 'trends'].map((k) => button('view', k === 'archive' ? 'Archive' : 'Trends', '', `data-view="${k}" aria-pressed="${view === k}"${write ? ' disabled' : ''}`)).join('')}</div><div class="hl-actions">${remove || write ? '' : '<label class="sd-rowact hl-import" title="Review a Dretva health JSON package">Import report<input data-do="health-import" type="file" accept=".json,application/json" aria-label="Import report package"></label>'}${button('new', icon('plus') + 'Add report', 'sd-primary', write ? 'disabled' : '')}</div></div>`}${status}${draft ? editor() : view === 'trends' ? trendView() : selectedDoc ? `<div class="hl-archive">${reportList()}${detail(selectedDoc)}</div>` : empty('No health reports yet', 'Add a laboratory report to keep its original, measurements and your questions together.')}</div>`
   }
   function click(b) {
     if (!active || write) return false
@@ -399,6 +460,18 @@ export function createHealth(app) {
           focus('[data-do="health-view"][aria-pressed="true"]')
         }
         break
+      case 'health-trend': {
+        const r = selectedReport()
+        const measurement = r?.results[row]
+        if (draft || !measurement) break
+        seriesKey = measurementKey(measurement, r.lab)
+        view = 'trends'
+        remove = null
+        notice = editError = ''
+        app.render()
+        focus('[data-do="health-series"]')
+        break
+      }
       case 'health-add-row':
         if (draft && draft.results.length < 200) {
           draft.results.push(emptyRow())
@@ -418,6 +491,7 @@ export function createHealth(app) {
       case 'health-clear-file':
         if (draft) {
           file = null
+          importHash = notice = ''
           fileError = ''
           app.render()
           focus('[data-do="health-original"]')
@@ -440,6 +514,7 @@ export function createHealth(app) {
   }
   function change(target) {
     if (!active || write) return false
+    if (target.dataset.do === 'health-import') return importReport(target.files?.[0])
     if (target.dataset.do === 'health-series') {
       const current = seriesFor(reports)[Number(target.value)]
       if (current) {
@@ -452,6 +527,7 @@ export function createHealth(app) {
     if (target.dataset.do !== 'health-original' || !draft) return input(target)
     const next = target.files?.[0]
     if (!next) return true
+    importHash = notice = ''
     const supported =
       allowedTypes.includes(next.type) ||
       ((!next.type || next.type === 'application/octet-stream') &&

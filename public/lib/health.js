@@ -85,6 +85,9 @@ export function rangeFlag(result) {
 const clean = (s) => (typeof s === 'string' ? s.trim().replace(/\s+/gu, ' ') : '')
 const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
 
+export const measurementKey = (result, lab) =>
+  JSON.stringify([clean(result.name).toLowerCase(), result.unit, clean(lab).toLowerCase()])
+
 export function seriesFor(reports) {
   const series = new Map()
   // Chronological processing also selects the first printed marker and lab spelling.
@@ -97,7 +100,7 @@ export function seriesFor(reports) {
       const name = clean(result.name),
         unit = result.unit
       if (!name || !clean(unit)) continue
-      const key = JSON.stringify([name.toLowerCase(), unit, lab.toLowerCase()])
+      const key = measurementKey(result, lab)
       // Include qualified values when detecting repeated tests in the same report.
       unique.set(key, unique.has(key) ? null : { name, unit, result })
     }
