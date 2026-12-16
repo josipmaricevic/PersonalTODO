@@ -24,8 +24,8 @@ To explore the app with fictional examples, run `npm run demo` and open [the sep
 | Action desk | Quick capture, area and context filters, due and overdue commitments, estimates, week view, dated reminders, completion history and contextual briefings. |
 | Projects | Create a project, choose or create a next action, track an expected reply, record follow-ups, complete and reopen. |
 | Bills | Set up a monthly bill, track individual unpaid months, record and reopen payments. Month-end due days clamp to the actual calendar. |
-| Expenses | Log purchases with receipts and optional monthly estimates. See paid bills and purchases together by transaction month. |
-| Net worth | Create dated snapshots of personal-share assets and liabilities. Historical balances stay independent of recorded bill payments. Figures are hidden on entry. |
+| Expenses | Log purchases with receipts, plan monthly costs, and include linked loan payments when due. |
+| Net worth | Compare dated snapshots of personal assets and liabilities with a current view that projects loan balances. Figures are hidden on entry. |
 | Reports | Review weeks, months or years, inspect the underlying activity, record reflections and save a dated snapshot. Reopen, refresh, copy or download a saved report. |
 | Health | Archive original lab PDFs or photos, enter measured values and printed reference limits, compare readings from the same lab over time, and keep private observations. |
 
@@ -49,7 +49,17 @@ Use **Expenses → Monthly estimates → Add estimate** to plan a monthly amount
 
 For a forecast based on receipts, enter the usual number of purchases per month and optionally a higher count. **Log another** keeps the name, area and counts for a new purchase. Forecasts use the latest counts and average purchase cost for that name and area over the 12 months ending in the selected month. A manual estimate takes precedence for the same name and area from its first month onward.
 
-Recorded spending includes only logged purchases and bill payments dated within that month. Avoid entering the same payment in both sections.
+Recorded spending includes only logged purchases and bill payments dated within that month. Avoid entering the same payment in both sections. **Planned costs** adds the monthly estimates and purchase forecasts together, including any linked loan payment once. It is a planning figure and may overlap with actual spending.
+
+### Project a loan balance
+
+Save the outstanding principal as a liability in **Net worth**, with the balance date from the bank. In **Expenses**, add or edit the existing monthly estimate for the instalment. Set the first payment month after the reported balance, choose **Link to liability**, and enter the nominal annual interest rate and payment day.
+
+The Action desk and **Net worth → Current** recalculate in Zagreb time, including payments that fell due while Dretva was closed. **Reveal** shows the next payment split and estimated remaining balance. Each month’s interest is the opening principal times the annual rate divided by 12, rounded to cents. Principal falls by the rest of the instalment. The final payment is capped at the remaining debt plus interest.
+
+From the due date, **Monthly expenses** includes the full estimated instalment. A logged purchase in that month or a paid bill for that month with the same name and area replaces it. The calculation creates no bank transactions, paid records, tasks or reminders.
+
+Projections assume on-time payments, unchanged terms, and no separate fees in the instalment. To reconcile a statement, use **Copy to new snapshot**, keep the linked liability, and enter the updated balance and valuation date. A zero balance stops future instalments. Dated snapshots always retain the saved figures. Changing the estimate’s terms recalculates projections, so use a fresh balance when the rate or payment changes.
 
 ## Track lab reports
 

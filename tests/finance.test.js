@@ -430,3 +430,49 @@ test('manual amounts override only the matching forecast and leave real spending
   )
   assert.equal(next.total, 2250)
 })
+
+test('link an existing estimate once, protect hidden amounts and keep historical snapshots selectable', async () => {
+  const data = {
+    ...blank(),
+    snapshots: [structuredClone(april)],
+    monthlyEstimates: [
+      {
+        id: 'plan',
+        area: 'Property',
+        title: 'Loan',
+        cents: 25000,
+        startMonth: '2024-05'
+      }
+    ]
+  }
+  const { app, f, button, field, select } = desk(data, '2024-05-22')
+  await button('estimate-edit', { id: 'plan' })
+  await select('loan-link', 'loan')
+  field('loanDay', '20')
+  field('euros', '20')
+  field('annualRate', '30')
+  await button('expense-save')
+  assert.match(f.render('expenses'), /cover interest/)
+  field('euros', '250')
+  field('annualRate', '6,00')
+  await button('expense-save')
+  assert.equal(app.data.monthlyEstimates.length, 1)
+  assert.deepEqual(app.data.monthlyEstimates[0].loan, { holdingId: 'loan', rateBps: 600, day: 20 })
+  assert.match(f.render('expenses'), /Loan payments \(estimated\)/)
+  assert.match(f.brief('expenses'), /projected loan payments/)
+  assert.doesNotMatch(f.render('worth'), /€1200.55|€956.55|€6543.95|Next instalment/)
+  await button('reveal')
+  assert.match(f.render('worth'), /€6543.95/)
+  assert.match(f.render('worth'), /Next instalment/)
+  await select('snapshot', 'april')
+  await button('reveal')
+  assert.match(f.render('worth'), /€6299.95/)
+  assert.doesNotMatch(f.render('worth'), /Next instalment/)
+  await select('snapshot', '')
+  await button('snapshot-copy', { id: 'april' })
+  await button('snapshot-save')
+  await button('reveal')
+  assert.match(f.render('worth'), /€6543.95/)
+  assert.deepEqual(app.data.snapshots[0], april)
+  assert.deepEqual(app.data.snapshots[1].holdings, april.holdings)
+})

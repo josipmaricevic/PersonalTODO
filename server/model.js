@@ -164,6 +164,10 @@ export function validate(w) {
       'monthly estimate'
     )
     unique(w.monthlyEstimates, estimateKey, 'monthly estimate')
+    const linked = w.monthlyEstimates.filter((e) => e.loan !== undefined)
+    for (const e of linked)
+      object(e.loan, { holdingId: id, rateBps: integer(0, 10000), day: integer(1, 31) }, 'loan')
+    unique(linked, (e) => e.loan.holdingId, 'loan link')
   }
   records(w.snapshots, { date, holdings: Array.isArray }, 'snapshot', 10000)
   for (const s of w.snapshots)
@@ -173,6 +177,14 @@ export function validate(w) {
       'holding',
       2000
     )
+  if (w.monthlyEstimates?.some((e) => e.loan)) {
+    const debts = new Set(
+      w.snapshots.flatMap((s) => s.holdings.filter((h) => h.kind === 'liability').map((h) => h.id))
+    )
+    for (const e of w.monthlyEstimates)
+      if (e.loan)
+        check(debts.has(e.loan.holdingId), 'Unlink the loan estimate before removing its liability.')
+  }
   records(
     w.reports,
     {

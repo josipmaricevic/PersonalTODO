@@ -1,8 +1,11 @@
+import { today } from './dates.js'
+import { instalmentForMonth } from './loans.js'
+
 export const estimateKey = (entry) => JSON.stringify([entry.area, entry.title.trim().toLowerCase()])
 
 // Estimates never create transactions. A manual amount replaces a matching
 // purchase-based forecast from its first month, even if purchases continue.
-export function spendingForMonth(data, month) {
+export function spendingForMonth(data, month, asOf = today()) {
   const manualEstimates = (data.monthlyEstimates || []).filter((e) => e.startMonth <= month)
   const manualKeys = new Set(manualEstimates.map(estimateKey))
   const purchases = [],
@@ -33,7 +36,44 @@ export function spendingForMonth(data, month) {
       high: Math.round((cents * latest.high) / count)
     })
   }
-  const billsPaid = data.payments.reduce((n, p) => (p.paidAt.slice(0, 7) === month ? n + p.cents : n), 0)
+  const actual = new Set(purchases.map(estimateKey))
+  const bills = new Map((data.bills || []).map((b) => [b.id, b]))
+  let billsPaid = 0
+  for (const p of data.payments) {
+    if (p.paidAt.slice(0, 7) === month) billsPaid += p.cents
+    const bill = bills.get(p.billId)
+    if (bill && p.month === month) actual.add(estimateKey(bill))
+  }
   const spent = purchases.reduce((n, p) => n + p.cents, 0)
-  return { purchases, estimates, manualEstimates, billsPaid, spent, total: spent + billsPaid }
+  const recorded = spent + billsPaid
+  let loanExpenses = 0,
+    planned = 0
+  const instalments = new Map()
+  for (const plan of manualEstimates) {
+    if (!plan.loan) {
+      planned += plan.cents
+      continue
+    }
+    const row = instalmentForMonth(data, plan, month)
+    if (!row) continue
+    const matched = actual.has(estimateKey(plan))
+    instalments.set(plan.id, { ...row, matched })
+    planned += row.payment
+    if (!matched && row.due <= asOf) loanExpenses += row.payment
+  }
+  const low = estimates.reduce((n, e) => n + e.low, planned)
+  const high = estimates.reduce((n, e) => n + e.high, planned)
+  return {
+    purchases,
+    estimates,
+    manualEstimates,
+    instalments,
+    spent,
+    billsPaid,
+    recorded,
+    loanExpenses,
+    total: recorded + loanExpenses,
+    low,
+    high
+  }
 }

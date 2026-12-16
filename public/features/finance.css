@@ -239,3 +239,26 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+#sb-desk .fin-loan {
+  grid-column: 2 / -1;
+  display: grid;
+  gap: 4px;
+  color: var(--soft);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  padding-bottom: 5px;
+}
+#sb-desk .fin-loan strong {
+  margin-top: 4px;
+  color: var(--lime);
+  font-size: 13px;
+}
+#sb-desk .fin-plan .sd-sub {
+  display: block;
+}
+#sb-desk .fin-fields select {
+  max-width: 100%;
+  min-width: 0;
+}

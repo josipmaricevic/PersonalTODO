@@ -10,6 +10,7 @@ import {
   validRoutine
 } from '../lib/routines.js'
 import { openOccurrences, recordPayment } from './finance.js'
+import { currentSnapshot } from '../lib/loans.js'
 
 const contexts = {
   desk: ['At my desk', 'monitor'],
@@ -599,9 +600,7 @@ export function createWork(app) {
     return `<section class="sd-sideblock"><div class="sd-sidehead"><h2>Waiting on</h2><span>${d.waiting.length} OPEN</span></div>${d.waiting.map((p) => `<div class="sd-follow"><button class="sd-followbtn" type="button" ${attrs('open-project', p.id)}><strong>${esc(p.waitingOn)}</strong><time datetime="${esc(p.followUp)}">${p.followUp ? esc(shortDate(p.followUp)) : 'Undated'}</time></button><p>${esc(p.title)}</p></div>`).join('') || empty('No outstanding replies.')}</section>`
   }
   function money(d) {
-    const latest = app.data.snapshots
-      .filter((s) => s.date <= app.today())
-      .sort((a, b) => dateOrder(b.date, a.date))[0]
+    const latest = currentSnapshot(app.data, app.today())
     const total = d.bills.reduce((n, b) => n + b.cents, 0),
       month = fmt(app.today(), { month: 'long' }),
       balance = latest
@@ -609,7 +608,7 @@ export function createWork(app) {
         : null
     return `<section class="sd-sideblock"><div class="sd-sidehead"><h2>Money</h2><button type="button" class="sd-link" data-nav="bills">Open bills ${icon('arrow-up-right')}</button></div>
       <div class="sd-finrow"><span>Unpaid through ${esc(month)}</span><strong>${esc(app.eur(total / 100))}</strong></div><div class="sd-finrow"><span>Earliest unpaid</span><strong>${d.bills[0] ? esc(shortDate(d.bills[0].due)) : 'None this month'}</strong></div>
-      <div class="sd-finrow"><span>Net worth${latest ? ' · ' + esc(shortDate(latest.date)) : ''}</span>${latest ? `<button type="button" class="sd-link" ${attrs('reveal')} aria-pressed="${reveal}" aria-label="${reveal ? 'Hide' : 'Reveal'} net worth">${reveal ? esc(app.eur(balance / 100)) + ' · Hide' : 'Reveal balance'}</button>` : '<button type="button" class="sd-link" data-nav="worth">Add a snapshot</button>'}</div></section>`
+      <div class="sd-finrow"><span>Net worth${latest?.projected ? ' (est.)' : ''}${latest ? ' · ' + esc(shortDate(latest.date)) : ''}</span>${latest ? `<button type="button" class="sd-link" ${attrs('reveal')} aria-pressed="${reveal}" aria-label="${reveal ? 'Hide' : 'Reveal'} net worth">${reveal ? esc(app.eur(balance / 100)) + ' · Hide' : 'Reveal balance'}</button>` : '<button type="button" class="sd-link" data-nav="worth">Add a snapshot</button>'}</div></section>`
   }
   function projects() {
     const active = app.data.projects.filter((p) => !closed(p)),

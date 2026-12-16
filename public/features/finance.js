@@ -1,5 +1,6 @@
 import { estimateKey, spendingForMonth } from '../lib/expenses.js'
 import { fmt, validDate } from '../lib/dates.js'
+import { currentSnapshot, latestSnapshot, monthlyInterest, dueDate } from '../lib/loans.js'
 
 const monthOf = (date) => date.slice(0, 7)
 const validMonth = (v) =>
@@ -15,15 +16,13 @@ const order = (a, b) =>
 const sum = (rows) => rows.reduce((total, row) => total + row.cents, 0)
 
 function occurrence(bill, month) {
-  const end = new Date(month + '-01T12:00:00Z')
-  end.setUTCMonth(end.getUTCMonth() + 1, 0)
   return {
     billId: bill.id,
     title: bill.title,
     area: bill.area,
     cents: bill.cents,
     month,
-    due: month + '-' + pad(Math.min(bill.day, end.getUTCDate()))
+    due: dueDate(month, bill.day)
   }
 }
 
@@ -107,7 +106,10 @@ export function createFinance(app) {
   const currentMonth = () => month || monthOf(dateNow())
   const orderedSnapshots = () =>
     [...app.data.snapshots].reverse().sort((a, b) => b.date.localeCompare(a.date))
-  const selected = () => app.data.snapshots.find((s) => s.id === snapshotId) || orderedSnapshots()[0]
+  const selected = (current = currentSnapshot(app.data, dateNow())) =>
+    app.data.snapshots.find((s) => s.id === snapshotId) || current
+  const liabilities = () =>
+    latestSnapshot(app.data, dateNow())?.holdings.filter((h) => h.kind === 'liability') || []
   const button = (action, label, cls = 'sd-rowact', attrs = '') =>
     `<button type="button" class="${cls}" data-do="fin-${action}" ${attrs}>${label}</button>`
   const empty = (message) => `<p class="sd-empty">${message}</p>`
@@ -180,6 +182,9 @@ export function createFinance(app) {
     )}</select></label>`
 
   function estimateEditor(d) {
+    const debts = liabilities().map((h) => [h.id, h.title])
+    if (d.holdingId && !debts.some(([id]) => id === d.holdingId))
+      debts.push([d.holdingId, 'Liability missing from current snapshot'])
     const remove = d.confirmRemove
       ? 'Remove this estimate for all months? ' +
         button('estimate-remove-confirm', 'Confirm removal') +
@@ -192,8 +197,10 @@ export function createFinance(app) {
         ${field('Monthly amount (EUR)', 'euros', d.euros, 'text', 'inputmode="decimal" placeholder="0.00" required')}
         ${field('From month', 'startMonth', d.startMonth, 'month', 'required')}
         ${areaPicker(d.area)}
+        ${debts.length ? `<label class="sd-field fin-expense-note">Link to liability<select data-do="fin-loan-link">${options([['', 'No link · estimate only'], ...debts], d.holdingId)}</select></label>` : ''}
+        ${d.holdingId ? field('Annual interest (%)', 'annualRate', d.annualRate, 'text', 'inputmode="decimal" placeholder="0.00" required') + field('Payment day', 'loanDay', d.loanDay, 'number', 'min="1" max="31" step="1" required') : ''}
       </div>
-      <p class="fin-help">Use this amount each month for planning only. It replaces any forecast for purchases with the same name and area.</p>
+      <p class="fin-help">${d.holdingId ? 'From the first payment month, each instalment counts toward expenses on its due day. Only principal reduces the estimated debt. The latest dated balance is the starting point.' : 'Use this amount each month for planning only. It replaces any forecast for purchases with the same name and area.'}</p>
       ${d.edit ? `<div class="fin-tools">${remove}</div>` : ''}
       ${formError()}${buttons('expense-save', 'Save estimate')}
     </section>`
@@ -221,10 +228,18 @@ export function createFinance(app) {
 
   function expensesView() {
     const picked = expenseMonth || monthOf(dateNow())
-    const { purchases, estimates, manualEstimates, spent, billsPaid, total } = spendingForMonth(
-      app.data,
-      picked
-    )
+    const {
+      purchases,
+      estimates,
+      manualEstimates,
+      instalments,
+      spent,
+      billsPaid,
+      loanExpenses,
+      total,
+      low,
+      high
+    } = spendingForMonth(app.data, picked, dateNow())
     const row = (e) => `<div class="fin-schedule fin-purchase">
       <div><strong class="sd-row-title">${esc(e.title)}</strong>
         <span class="sd-sub">${esc(fullDate(e.date))} · ${esc(e.area)}</span>
@@ -234,12 +249,24 @@ export function createFinance(app) {
       <b>${money(e.cents)}</b>
       ${button('expense-edit', 'Edit', 'sd-rowact', ids(e.id) + ' aria-label="Edit ' + esc(e.title) + ' on ' + esc(fullDate(e.date)) + '"')}
     </div>`
-    const manualPlan = (e) => `<div class="fin-plan">
+    const manualPlan = (e) => {
+      const row = instalments.get(e.id)
+      const active = !e.loan || row
+      const status = row
+        ? row.matched
+          ? 'Already recorded'
+          : row.due <= dateNow()
+            ? 'Included in monthly expenses'
+            : 'Upcoming'
+        : ''
+      return `<div class="fin-plan">
       <strong class="sd-row-title">${esc(e.title)}</strong>
-      <span class="sd-sub">${esc(e.area)} · From ${esc(monthLabel(e.startMonth))}</span>
-      <div class="fin-range">${money(e.cents)} / month</div>
+      <span class="sd-sub">${esc(e.area)} · ${row ? 'Instalment on ' + esc(fullDate(row.due)) : 'From ' + esc(monthLabel(e.startMonth))}</span>
+      ${active ? `<div class="fin-range">${money(row?.payment ?? e.cents)}${row ? '' : ' / month'}</div>` : ''}
+      ${e.loan ? `<span class="sd-sub">${status || 'No projected payment this month'}</span>` : ''}
       ${button('estimate-edit', 'Edit estimate', 'sd-link', ids(e.id) + ' aria-label="Edit estimate for ' + esc(e.title) + '"')}
     </div>`
+    }
     const plan = ({ latest: e, count, low, high }) => `<div class="fin-plan">
       <strong class="sd-row-title">${esc(e.title)}</strong>
       <span class="sd-sub">${esc(e.area)} · ${count} ${count === 1 ? 'purchase' : 'purchases'} logged</span>
@@ -260,14 +287,16 @@ export function createFinance(app) {
       ${expenseDraft ? expenseEditor() : ''}
     </div>
     <aside class="sf-fin-aside">
-      <h2>Recorded spending</h2><div class="sf-big">${money(total)}</div>
+      <h2>${loanExpenses ? 'Monthly expenses' : 'Recorded spending'}</h2><div class="sf-big">${money(total)}</div>
       <div class="sd-finrow"><span>Purchases</span><strong>${money(spent)}</strong></div>
       <div class="sd-finrow"><span>Bills paid</span><strong>${money(billsPaid)}</strong></div>
+      ${loanExpenses ? `<div class="sd-finrow"><span>Loan payments (estimated)</span><strong>${money(loanExpenses)}</strong></div>` : ''}
       <div class="sf-aside-rule"></div>
       <div class="fin-estimates-head"><h2>Monthly estimates</h2>${button('estimate-new', icon('plus') + 'Add estimate', 'sd-link')}</div>
+      ${low && (instalments.size || manualEstimates.length + estimates.length > 1) ? `<div class="sd-finrow"><span>Planned costs</span><strong>${money(low)}${low === high ? '' : ' – ' + money(high)}</strong></div>` : ''}
       ${manualEstimates.map(manualPlan).join('')}
       ${estimates.map(plan).join('')}
-      <p class="sf-footnote">${estimates.length ? 'Purchase forecasts use the average price over the last 12 months. ' : ''}Estimates are excluded from recorded spending.</p>
+      <p class="sf-footnote">${estimates.length ? 'Purchase forecasts use the average price over the last 12 months. ' : ''}${instalments.size ? 'Loan payments enter monthly expenses on the due date. A purchase or paid bill with the same name and area replaces the estimate.' : 'Estimates are excluded from recorded spending.'}</p>
     </aside></div>`
   }
 
@@ -277,6 +306,9 @@ export function createFinance(app) {
       id: edit ? entry.id : app.id(),
       edit,
       estimate,
+      holdingId: entry?.loan?.holdingId || '',
+      annualRate: entry?.loan ? (entry.loan.rateBps / 100).toFixed(2) : '',
+      loanDay: String(entry?.loan?.day || ''),
       startMonth: entry?.startMonth || expenseMonth || monthOf(dateNow()),
       original: edit ? JSON.stringify(entry) : '',
       title: entry?.title || '',
@@ -303,6 +335,28 @@ export function createFinance(app) {
     if (d.estimate) {
       if (!validMonth(d.startMonth)) return invalid('Choose a valid first month.')
       const entry = { id: d.id, area: d.area, title, cents, startMonth: d.startMonth }
+      if (d.holdingId) {
+        const debt = liabilities().find((h) => h.id === d.holdingId)
+        const rateBps = toCents(d.annualRate),
+          day = Number(d.loanDay)
+        if (!debt) return invalid('Select a liability from the current snapshot.')
+        if (!(rateBps >= 0 && rateBps <= 10000))
+          return invalid('Enter an annual rate from 0 to 100% with up to two decimals.')
+        if (!Number.isInteger(day) || day < 1 || day > 31)
+          return invalid('Enter a payment day from 1 to 31.')
+        if (cents <= monthlyInterest(debt.cents, rateBps))
+          return invalid('The instalment must cover interest and reduce the balance.')
+        if (app.data.monthlyEstimates?.some((e) => e.id !== d.id && e.loan?.holdingId === d.holdingId))
+          return invalid('This liability already has a linked estimate.')
+        if (
+          !app.data.monthlyEstimates?.some((e) => e.id === d.id && e.loan?.holdingId === d.holdingId) &&
+          dueDate(d.startMonth, day) <= debt.valuedAt
+        )
+          return invalid(
+            'Choose the first payment after the balance date of ' + fullDate(debt.valuedAt) + '.'
+          )
+        entry.loan = { holdingId: d.holdingId, rateBps, day }
+      }
       const existing = app.data.monthlyEstimates?.find(
         (e) => e.id !== d.id && estimateKey(e) === estimateKey(entry)
       )
@@ -464,8 +518,22 @@ export function createFinance(app) {
       return [s.id, fullDate(s.date) + (count.get(s.date) > 1 ? ' · ' + serial : '')]
     })
   }
+  function loanDetail(info) {
+    const row = info.next
+    const base = `Balance on ${esc(fullDate(info.baseDate))} · ${money(info.baseCents)} · ${(info.rateBps / 100).toFixed(2)}% annual interest`
+    const detail = info.stalled
+      ? 'Check the interest rate and instalment. The payment does not reduce this balance.'
+      : row
+        ? `<strong>Next instalment · ${esc(fullDate(row.due))} · ${money(row.payment)}</strong>
+        <span>${money(row.principal)} principal + ${money(row.interest)} interest</span>
+        <span>Estimated balance after payment · ${money(row.balance)}</span>`
+        : 'No remaining instalments projected.'
+    return `<div class="fin-loan"><span>${base}</span>${detail}</div>`
+  }
+
   function worthView() {
-    const s = selected(),
+    const current = currentSnapshot(app.data, dateNow())
+    const s = selected(current),
       holdings = s?.holdings || [],
       snaps = orderedSnapshots(),
       assets = holdings.filter((h) => h.kind === 'asset'),
@@ -475,7 +543,31 @@ export function createFinance(app) {
       revealed ? money(cents) : '<span aria-label="Balance hidden">••••</span>'
     const colors = ['#8fe7df', '#a49ad6', '#8cbee0', '#ecd29b', '#e2a99e']
     const bars = assets.filter((a) => a.cents > 0)
-    return `<div class="sf-fin-grid"><div class="fin-column"><section class="sd-panel sf-register"><div class="sd-sectionhead"><h2>Personal holdings</h2><span class="sd-aside-note">${s ? esc(fullDate(s.date)) : 'No snapshot'}</span></div><div class="fin-toolbar">${snaps.length ? `<label class="fin-picker"><span>Snapshot</span><select data-do="fin-snapshot">${options(snapshotOptions(snaps), s.id)}</select></label>` : '<span class="sd-aside-note">Manual valuations</span>'}${button('snapshot-new', icon('plus') + 'New snapshot')}</div><div class="sf-holdings">${holdings.map((h, i) => `<div class="sf-holdrow"><span class="sd-areadot" style="--dot:${h.kind === 'liability' ? '#ffab99' : colors[i % colors.length]}"></span><div><strong class="sd-row-title">${esc(h.title)}</strong><span class="sd-sub">${h.kind === 'asset' ? 'Asset' : 'Liability'} · Personal share</span></div><time datetime="${esc(h.valuedAt)}">${esc(fullDate(h.valuedAt))}</time><b>${balance(h.cents * (h.kind === 'liability' ? -1 : 1))}</b></div>`).join('') || empty(s ? 'This snapshot has no holdings. Edit figures to add an asset or liability.' : 'Create a dated snapshot to list the assets you own and the debts you owe.')}</div>${s ? `<div class="fin-tools">${button('snapshot-edit', 'Edit figures', 'sd-rowact', ids(s.id))}${button('snapshot-copy', 'Copy to new snapshot', 'sd-rowact', ids(s.id))}</div>` : ''}<p class="sf-footnote">Enter only your personal share of jointly owned assets, company interests and liabilities.</p></section>${snapshotDraft ? snapshotEditor() : ''}</div><aside class="sf-fin-aside"><div class="sf-minihead"><h2>Personal net worth</h2>${s ? button('reveal', icon(revealed ? 'eye-off' : 'eye') + (revealed ? 'Hide' : 'Reveal'), 'sd-link', 'aria-pressed="' + revealed + '"') : ''}</div><div class="sf-big">${s ? balance(sum(assets) - sum(debts)) : '—'}</div><p class="sd-sub">Assets less liabilities · EUR</p><div class="sf-aside-rule"></div><div class="sd-finrow"><span>Total assets</span><strong>${s ? balance(sum(assets)) : '—'}</strong></div><div class="sd-finrow"><span>Liabilities</span><strong>${s ? balance(sum(debts)) : '—'}</strong></div>${s && revealed && bars.length ? `<div class="sf-allocation" aria-label="Assets by share">${bars.map((a, i) => `<i style="flex:${a.cents};background:${colors[i % colors.length]}"></i>`).join('')}</div>` : ''}${s && !revealed ? '<p class="sf-footnote">Balances and allocation stay hidden until you reveal them.</p>' : ''}<div class="sf-aside-rule"></div><h2>Oldest valuation</h2><p class="sf-next">${esc(oldest?.title || 'No valuations yet')}</p><p class="sd-sub">${oldest ? 'Last valued ' + esc(fullDate(oldest.valuedAt)) + '.' : 'Each holding keeps its own valuation date.'}</p></aside></div>`
+    const choices = snapshotOptions(snaps)
+    if (current?.linked) choices.unshift(['', 'Current · ' + fullDate(dateNow())])
+    const holding = (h, i) => {
+      const info = h.loanInfo
+      const label = info?.last ? 'Estimated liability' : h.kind === 'asset' ? 'Asset' : 'Liability'
+      return `<div class="sf-holdrow">
+        <span class="sd-areadot" style="--dot:${h.kind === 'liability' ? '#ffab99' : colors[i % colors.length]}"></span>
+        <div><strong class="sd-row-title">${esc(h.title)}</strong><span class="sd-sub">${label} · Personal share</span></div>
+        <time datetime="${esc(h.valuedAt)}">${esc(fullDate(h.valuedAt))}</time>
+        <b>${balance(h.cents * (h.kind === 'liability' ? -1 : 1))}</b>
+        ${info && revealed ? loanDetail(info) : ''}
+      </div>`
+    }
+    return `<div class="sf-fin-grid"><div class="fin-column"><section class="sd-panel sf-register"><div class="sd-sectionhead"><h2>Personal holdings</h2><span class="sd-aside-note">${s ? esc(fullDate(s.date)) : 'No snapshot'}</span></div>
+      <div class="fin-toolbar">${snaps.length ? `<label class="fin-picker"><span>Snapshot</span><select data-do="fin-snapshot">${options(choices, s?.linked ? '' : s?.id)}</select></label>` : '<span class="sd-aside-note">Manual valuations</span>'}${button('snapshot-new', icon('plus') + 'New snapshot')}</div>
+      <div class="sf-holdings">${holdings.map(holding).join('') || empty(s ? 'This snapshot has no holdings. Edit figures to add an asset or liability.' : 'Create a dated snapshot to list the assets you own and the debts you owe.')}</div>
+      ${s ? `<div class="fin-tools">${button('snapshot-edit', s.linked ? 'Edit saved figures' : 'Edit figures', 'sd-rowact', ids(s.id))}${button('snapshot-copy', 'Copy to new snapshot', 'sd-rowact', ids(s.id))}</div>` : ''}
+      <p class="sf-footnote">${s?.linked ? 'Based on ' + esc(fullDate(s.sourceDate)) + '. Edit or copy the saved figures to enter a new bank balance and valuation date. Projections assume on-time payments.' : 'Enter only your personal share of jointly owned assets, company interests and liabilities.'}</p></section>
+      ${snapshotDraft ? snapshotEditor() : ''}</div>
+    <aside class="sf-fin-aside"><div class="sf-minihead"><h2>Personal net worth</h2>${s ? button('reveal', icon(revealed ? 'eye-off' : 'eye') + (revealed ? 'Hide' : 'Reveal'), 'sd-link', 'aria-pressed="' + revealed + '"') : ''}</div><div class="sf-big">${s ? balance(sum(assets) - sum(debts)) : '—'}</div><p class="sd-sub">${s?.projected ? 'Includes estimated loan balances' : 'Assets less liabilities · EUR'}</p>
+      <div class="sf-aside-rule"></div>
+      <div class="sd-finrow"><span>Total assets</span><strong>${s ? balance(sum(assets)) : '—'}</strong></div>
+      <div class="sd-finrow"><span>Liabilities</span><strong>${s ? balance(sum(debts)) : '—'}</strong></div>
+      ${s && revealed && bars.length ? `<div class="sf-allocation" aria-label="Assets by share">${bars.map((a, i) => `<i style="flex:${a.cents};background:${colors[i % colors.length]}"></i>`).join('')}</div>` : ''}${s && !revealed ? '<p class="sf-footnote">Balances and allocation stay hidden until you reveal them.</p>' : ''}
+      <div class="sf-aside-rule"></div><h2>Oldest valuation</h2><p class="sf-next">${esc(oldest?.title || 'No valuations yet')}</p><p class="sd-sub">${oldest ? 'Last valued ' + esc(fullDate(oldest.valuedAt)) + '.' : 'Each holding keeps its own valuation date.'}</p></aside></div>`
   }
 
   function snapshotEditor() {
@@ -645,7 +737,7 @@ export function createFinance(app) {
         else draft.snapshots.push(entry)
       },
       () => {
-        snapshotId = entry.id
+        snapshotId = currentSnapshot(app.data, dateNow())?.id === entry.id ? '' : entry.id
         snapshotDraft = null
         revealed = false
         error = ''
@@ -802,7 +894,18 @@ export function createFinance(app) {
     if (action !== 'fin-field') return false
     if (
       expenseDraft &&
-      ['title', 'date', 'startMonth', 'euros', 'area', 'note', 'usual', 'high'].includes(field)
+      [
+        'title',
+        'date',
+        'startMonth',
+        'euros',
+        'area',
+        'note',
+        'usual',
+        'high',
+        'annualRate',
+        'loanDay'
+      ].includes(field)
     )
       expenseDraft[field] = target.value
     if (billDraft && ['title', 'area', 'euros', 'day', 'startMonth', 'endMonth'].includes(field))
@@ -822,6 +925,11 @@ export function createFinance(app) {
         return attachOriginal(target)
       case 'fin-field':
         return input(target)
+      case 'fin-loan-link':
+        if (!expenseDraft?.estimate) return false
+        expenseDraft.holdingId = target.value
+        error = ''
+        break
       case 'fin-expense-month':
         if (validMonth(target.value)) expenseMonth = target.value
         break
@@ -873,11 +981,14 @@ export function createFinance(app) {
       ]
     } else if (view === 'expenses') {
       const picked = expenseMonth || monthOf(dateNow())
-      const summary = spendingForMonth(app.data, picked)
+      const summary = spendingForMonth(app.data, picked, dateNow())
       details = [
         [
           monthLabel(picked),
-          app.eur(summary.total / 100) + ' recorded across purchases and paid bills.'
+          app.eur(summary.total / 100) +
+            (summary.loanExpenses
+              ? ' including ' + app.eur(summary.loanExpenses / 100) + ' in projected loan payments.'
+              : ' recorded across purchases and paid bills.')
         ],
         ['Purchases', summary.purchases.length + ' logged for ' + app.eur(summary.spent / 100) + '.']
       ]
@@ -886,7 +997,7 @@ export function createFinance(app) {
         oldest = s && [...s.holdings].sort((a, b) => a.valuedAt.localeCompare(b.valuedAt))[0]
       details = [
         [
-          'Selected snapshot',
+          s?.linked ? 'Current net worth' : 'Selected snapshot',
           s
             ? fullDate(s.date) + ' · ' + s.holdings.length + ' personal holdings.'
             : 'Create a dated snapshot to track your personal share.'
