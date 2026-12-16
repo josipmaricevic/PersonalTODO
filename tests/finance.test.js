@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createFinance, openOccurrences, recordPayment } from '../public/features/finance.js'
+import { spendingForMonth } from '../public/lib/expenses.js'
 
 const rent = {
   id: 'rent',
@@ -356,4 +357,76 @@ test('expense totals follow actual transaction dates and count repeat purchases 
   assert.equal(html.split('€6.50 – €13.00').length, 2)
   await select('expense-month', '2026-03')
   assert.doesNotMatch(f.render('expenses'), /Coffee|€6.50/)
+})
+
+test('a manual estimate carries forward without payments, purchases, tasks or reminders', async () => {
+  const { app, f, button, field, select } = desk({
+    ...blank(),
+    tasks: [],
+    expenses: [],
+    billReminders: []
+  })
+  const initial = structuredClone(app.data)
+  await button('estimate-new')
+  field('title', 'Travel')
+  field('area', 'Family')
+  field('euros', '110,15')
+  field('startMonth', '2024-13')
+  await button('expense-save')
+  assert.deepEqual(app.data, initial)
+  field('startMonth', '2024-12')
+  await button('expense-save')
+  const [entry] = app.data.monthlyEstimates
+  assert.deepEqual(app.data, {
+    ...initial,
+    monthlyEstimates: [
+      { id: entry.id, title: 'Travel', area: 'Family', startMonth: '2024-12', cents: 11015 }
+    ]
+  })
+  assert.match(f.render('expenses'), /€110.15 \/ month/)
+  await select('expense-month', '2024-11')
+  assert.doesNotMatch(f.render('expenses'), /Travel/)
+  await select('expense-month', '2026-01')
+  assert.match(f.render('expenses'), /€110.15 \/ month/)
+  assert.equal(spendingForMonth(app.data, '2026-01').total, 0)
+  await button('estimate-new')
+  field('title', ' TRAVEL ')
+  field('area', 'Family')
+  field('euros', '200')
+  await button('expense-save')
+  assert.match(f.render('expenses'), /already exists/)
+  assert.equal(app.data.monthlyEstimates.length, 1)
+  await button('cancel')
+  await button('estimate-edit', { id: entry.id })
+  field('euros', '120')
+  await button('expense-save')
+  assert.equal(app.data.monthlyEstimates[0].cents, 12000)
+  await button('estimate-edit', { id: entry.id })
+  await button('estimate-remove')
+  assert.equal(app.data.monthlyEstimates.length, 1)
+  await button('estimate-remove-confirm')
+  assert.deepEqual(app.data, { ...initial, monthlyEstimates: [] })
+})
+
+test('manual amounts override only the matching forecast and leave real spending intact', () => {
+  const sample = { title: 'Train', area: 'Family', usual: 2, high: 3, cents: 800, note: '' }
+  const data = {
+    monthlyEstimates: [{ id: 'm', title: 'train', area: 'Family', startMonth: '2025-01', cents: 4000 }],
+    expenses: [
+      { ...sample, id: 'a', date: '2024-12-01' },
+      { ...sample, id: 'b', date: '2025-01-03' },
+      { ...sample, id: 'c', date: '2025-01-04', area: 'Work' }
+    ],
+    payments: [{ id: 'p', billId: 'water', month: '2024-12', cents: 650, paidAt: '2025-01-01' }]
+  }
+  const prev = spendingForMonth(data, '2024-12')
+  assert.equal(prev.estimates.length, 1)
+  assert.equal(prev.manualEstimates.length, 0)
+  const next = spendingForMonth(data, '2025-01')
+  assert.deepEqual(next.manualEstimates, data.monthlyEstimates)
+  assert.deepEqual(
+    next.estimates.map((e) => e.latest.area),
+    ['Work']
+  )
+  assert.equal(next.total, 2250)
 })

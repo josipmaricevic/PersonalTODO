@@ -83,3 +83,22 @@ test('expenses are optional for older workspaces and have valid amounts, dates a
   }
   assert.throws(() => validate({ ...w, expenses: [e, e] }))
 })
+
+test('manual estimates are optional and unique by name and area', () => {
+  const w = emptyWorkspace()
+  delete w.monthlyEstimates
+  validate(w)
+  const e = { id: 'a', area: 'Family', title: 'Leisure', startMonth: '2025-01', cents: 7025 }
+  w.monthlyEstimates = [e, { ...e, id: 'b', area: 'Work' }]
+  validate(w)
+  for (const patch of [
+    { cents: 0 },
+    { cents: 0.1 },
+    { startMonth: '2025-14' },
+    { title: ' ' },
+    { area: '' }
+  ])
+    assert.throws(() => validate({ ...w, monthlyEstimates: [{ ...e, ...patch }] }))
+  w.monthlyEstimates.push({ ...e, id: 'c', title: '  LEISURE ' })
+  assert.throws(() => validate(w), /Duplicate monthly estimate/)
+})

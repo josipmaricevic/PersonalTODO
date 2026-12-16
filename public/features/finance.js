@@ -1,4 +1,4 @@
-import { spendingForMonth } from '../lib/expenses.js'
+import { estimateKey, spendingForMonth } from '../lib/expenses.js'
 import { fmt, validDate } from '../lib/dates.js'
 
 const monthOf = (date) => date.slice(0, 7)
@@ -173,8 +173,35 @@ export function createFinance(app) {
     }
   }
 
+  const areaPicker = (area) =>
+    `<label class="sd-field">Area<select data-do="fin-field" data-field="area">${options(
+      app.areas.map((a) => [a, a]),
+      area
+    )}</select></label>`
+
+  function estimateEditor(d) {
+    const remove = d.confirmRemove
+      ? 'Remove this estimate for all months? ' +
+        button('estimate-remove-confirm', 'Confirm removal') +
+        button('estimate-keep', 'Keep estimate', 'sd-link')
+      : button('estimate-remove', 'Remove estimate', 'sd-link')
+    return `<section class="sd-panel sf-register fin-editor" id="fin-editor">
+      <div class="sd-sectionhead"><h2>${d.edit ? 'Edit monthly estimate' : 'New monthly estimate'}</h2></div>
+      <div class="fin-fields">
+        ${field('Estimate name', 'title', d.title, 'text', 'maxlength="120" required')}
+        ${field('Monthly amount (EUR)', 'euros', d.euros, 'text', 'inputmode="decimal" placeholder="0.00" required')}
+        ${field('From month', 'startMonth', d.startMonth, 'month', 'required')}
+        ${areaPicker(d.area)}
+      </div>
+      <p class="fin-help">Use this amount each month for planning only. It replaces any forecast for purchases with the same name and area.</p>
+      ${d.edit ? `<div class="fin-tools">${remove}</div>` : ''}
+      ${formError()}${buttons('expense-save', 'Save estimate')}
+    </section>`
+  }
+
   function expenseEditor() {
     const d = expenseDraft
+    if (d.estimate) return estimateEditor(d)
     const count = 'min="1" max="1000" step="1" inputmode="numeric" placeholder="Optional"'
     return `<section class="sd-panel sf-register fin-editor" id="fin-editor">
       <div class="sd-sectionhead"><h2>${d.edit ? 'Edit expense' : 'New expense'}</h2></div>
@@ -182,10 +209,7 @@ export function createFinance(app) {
         ${field('Purchase', 'title', d.title, 'text', 'maxlength="120" required placeholder="e.g. Car fuel"')}
         ${field('Amount (EUR)', 'euros', d.euros, 'text', 'inputmode="decimal" placeholder="0.00" required')}
         ${field('Purchase date', 'date', d.date, 'date', 'required max="' + dateNow() + '"')}
-        <label class="sd-field">Area<select data-do="fin-field" data-field="area">${options(
-          app.areas.map((a) => [a, a]),
-          d.area
-        )}</select></label>
+        ${areaPicker(d.area)}
         <div class="fin-expense-note">${field('Details (optional)', 'note', d.note, 'text', 'maxlength="500" placeholder="Merchant, quantity or receipt number"')}</div>
         ${field('Usual purchases per month', 'usual', d.usual, 'number', count)}
         ${field('In a busier month', 'high', d.high, 'number', count)}
@@ -197,7 +221,10 @@ export function createFinance(app) {
 
   function expensesView() {
     const picked = expenseMonth || monthOf(dateNow())
-    const { purchases, estimates, spent, billsPaid, total } = spendingForMonth(app.data, picked)
+    const { purchases, estimates, manualEstimates, spent, billsPaid, total } = spendingForMonth(
+      app.data,
+      picked
+    )
     const row = (e) => `<div class="fin-schedule fin-purchase">
       <div><strong class="sd-row-title">${esc(e.title)}</strong>
         <span class="sd-sub">${esc(fullDate(e.date))} · ${esc(e.area)}</span>
@@ -206,6 +233,12 @@ export function createFinance(app) {
       </div>
       <b>${money(e.cents)}</b>
       ${button('expense-edit', 'Edit', 'sd-rowact', ids(e.id) + ' aria-label="Edit ' + esc(e.title) + ' on ' + esc(fullDate(e.date)) + '"')}
+    </div>`
+    const manualPlan = (e) => `<div class="fin-plan">
+      <strong class="sd-row-title">${esc(e.title)}</strong>
+      <span class="sd-sub">${esc(e.area)} · From ${esc(monthLabel(e.startMonth))}</span>
+      <div class="fin-range">${money(e.cents)} / month</div>
+      ${button('estimate-edit', 'Edit estimate', 'sd-link', ids(e.id) + ' aria-label="Edit estimate for ' + esc(e.title) + '"')}
     </div>`
     const plan = ({ latest: e, count, low, high }) => `<div class="fin-plan">
       <strong class="sd-row-title">${esc(e.title)}</strong>
@@ -230,22 +263,26 @@ export function createFinance(app) {
       <h2>Recorded spending</h2><div class="sf-big">${money(total)}</div>
       <div class="sd-finrow"><span>Purchases</span><strong>${money(spent)}</strong></div>
       <div class="sd-finrow"><span>Bills paid</span><strong>${money(billsPaid)}</strong></div>
-      <div class="sf-aside-rule"></div><h2>Monthly estimates</h2>
-      ${estimates.map(plan).join('') || empty('Enter a monthly frequency on a purchase to estimate its cost.')}
-      ${estimates.length ? '<p class="sf-footnote">Based on the average price per purchase over the last 12 months. Estimates are excluded from recorded spending.</p>' : ''}
+      <div class="sf-aside-rule"></div>
+      <div class="fin-estimates-head"><h2>Monthly estimates</h2>${button('estimate-new', icon('plus') + 'Add estimate', 'sd-link')}</div>
+      ${manualEstimates.map(manualPlan).join('')}
+      ${estimates.map(plan).join('')}
+      <p class="sf-footnote">${estimates.length ? 'Purchase forecasts use the average price over the last 12 months. ' : ''}Estimates are excluded from recorded spending.</p>
     </aside></div>`
   }
 
-  function beginExpense(entry, again = false) {
+  function beginExpense(entry, { again = false, estimate = false } = {}) {
     const edit = Boolean(entry && !again)
     expenseDraft = {
       id: edit ? entry.id : app.id(),
       edit,
+      estimate,
+      startMonth: entry?.startMonth || expenseMonth || monthOf(dateNow()),
       original: edit ? JSON.stringify(entry) : '',
       title: entry?.title || '',
-      note: edit ? entry.note : '',
+      note: edit ? entry.note || '' : '',
       area: entry?.area || (app.areas.includes(app.area) ? app.area : 'Unsorted'),
-      date: edit ? entry.date : dateNow(),
+      date: edit && !estimate ? entry.date : dateNow(),
       euros: edit ? (entry.cents / 100).toFixed(2) : '',
       usual: String(entry?.usual || ''),
       high: String(entry?.high || '')
@@ -259,12 +296,26 @@ export function createFinance(app) {
       title = d.title.trim(),
       usual = Number(d.usual),
       high = Number(d.high || d.usual)
-    if (!title || title.length > 120) return invalid('Enter a purchase name of up to 120 characters.')
+    if (!title || title.length > 120) return invalid('Enter a name of up to 120 characters.')
     if (!(cents > 0 && cents <= 1_000_000_000))
       return invalid('Enter a positive euro amount up to €10,000,000 with up to two decimal places.')
+    if (!app.areas.includes(d.area)) return invalid('Choose an area.')
+    if (d.estimate) {
+      if (!validMonth(d.startMonth)) return invalid('Choose a valid first month.')
+      const entry = { id: d.id, area: d.area, title, cents, startMonth: d.startMonth }
+      const existing = app.data.monthlyEstimates?.find(
+        (e) => e.id !== d.id && estimateKey(e) === estimateKey(entry)
+      )
+      if (existing)
+        return invalid(
+          'An estimate already exists from ' +
+            monthLabel(existing.startMonth) +
+            '. Edit that estimate instead.'
+        )
+      return persistEstimate(d, entry)
+    }
     if (!validDate(d.date) || d.date > dateNow())
       return invalid('Choose the purchase date, up to today.')
-    if (!app.areas.includes(d.area)) return invalid('Choose an area for this purchase.')
     if (
       [d.usual, d.high].some((v) => v && !/^[1-9]\d{0,3}$/.test(v)) ||
       high > 1000 ||
@@ -298,6 +349,29 @@ export function createFinance(app) {
         error = ''
       },
       'Expense saved.'
+    )
+  }
+
+  function persistEstimate(d, entry) {
+    if (d.edit && d.original !== JSON.stringify(app.data.monthlyEstimates?.find((e) => e.id === d.id)))
+      return invalid('The estimate changed. Cancel and reopen it before editing.')
+    return persist(
+      (draft) => {
+        const list = (draft.monthlyEstimates ??= [])
+        if (!d.edit) list.push(entry)
+        else {
+          const index = list.findIndex((e) => e.id === d.id)
+          if (entry) list[index] = entry
+          else list.splice(index, 1)
+        }
+      },
+      () => {
+        expenseDraft = null
+        if (entry && (!d.edit || (expenseMonth || monthOf(dateNow())) < entry.startMonth))
+          expenseMonth = entry.startMonth
+        error = ''
+      },
+      entry ? 'Monthly estimate saved.' : 'Monthly estimate removed.'
     )
   }
 
@@ -584,13 +658,30 @@ export function createFinance(app) {
     const { do: action, id, month: period, key } = target.dataset
     if (busy && action?.startsWith('fin-')) return true
     switch (action) {
+      case 'fin-estimate-new':
+        beginExpense(null, { estimate: true })
+        return true
+      case 'fin-estimate-edit': {
+        const entry = app.data.monthlyEstimates?.find((e) => e.id === id)
+        if (entry) beginExpense(entry, { estimate: true })
+        return true
+      }
+      case 'fin-estimate-remove':
+      case 'fin-estimate-keep':
+      case 'fin-estimate-remove-confirm': {
+        const d = expenseDraft
+        if (!d?.estimate || !d.edit) return true
+        if (action === 'fin-estimate-remove-confirm' && d.confirmRemove) return persistEstimate(d, null)
+        d.confirmRemove = action === 'fin-estimate-remove'
+        break
+      }
       case 'fin-expense-new':
         beginExpense()
         return true
       case 'fin-expense-edit':
       case 'fin-expense-again': {
         const entry = app.data.expenses?.find((e) => e.id === id)
-        if (entry) beginExpense(entry, action === 'fin-expense-again')
+        if (entry) beginExpense(entry, { again: action === 'fin-expense-again' })
         return true
       }
       case 'fin-expense-save':
@@ -709,7 +800,10 @@ export function createFinance(app) {
   function input(target) {
     const { do: action, field, id } = target.dataset
     if (action !== 'fin-field') return false
-    if (expenseDraft && ['title', 'date', 'euros', 'area', 'note', 'usual', 'high'].includes(field))
+    if (
+      expenseDraft &&
+      ['title', 'date', 'startMonth', 'euros', 'area', 'note', 'usual', 'high'].includes(field)
+    )
       expenseDraft[field] = target.value
     if (billDraft && ['title', 'area', 'euros', 'day', 'startMonth', 'endMonth'].includes(field))
       billDraft[field] = target.value

@@ -1,4 +1,5 @@
 import { validDate } from '../public/lib/dates.js'
+import { estimateKey } from '../public/lib/expenses.js'
 import { validRoutine } from '../public/lib/routines.js'
 export const MAX_TASKS = 30000
 export function emptyWorkspace() {
@@ -14,6 +15,7 @@ export function emptyWorkspace() {
     bills: [],
     payments: [],
     expenses: [],
+    monthlyEstimates: [],
     snapshots: [],
     reports: [],
     activityHistory: []
@@ -154,6 +156,14 @@ export function validate(w) {
     )
     for (const e of w.expenses)
       check(e.usual ? e.high >= e.usual : e.high === 0, 'Invalid monthly expense estimate')
+  }
+  if (w.monthlyEstimates !== undefined) {
+    records(
+      w.monthlyEstimates,
+      { title: text(120), area: text(100), startMonth: month, cents: integer(1, 1_000_000_000) },
+      'monthly estimate'
+    )
+    unique(w.monthlyEstimates, estimateKey, 'monthly estimate')
   }
   records(w.snapshots, { date, holdings: Array.isArray }, 'snapshot', 10000)
   for (const s of w.snapshots)

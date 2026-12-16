@@ -511,10 +511,16 @@ $('#profile-form').addEventListener('submit', async (e) => {
       .filter(Boolean),
     areas = [...new Set([...typed, 'Unsorted'])]
   const used = new Set(
-    [...data.tasks, ...data.projects, ...data.bills, ...(data.expenses || [])].map((x) => x.area)
+    [
+      ...data.tasks,
+      ...data.projects,
+      ...data.bills,
+      ...(data.expenses || []),
+      ...(data.monthlyEstimates || [])
+    ].map((x) => x.area)
   )
   if ([...used].some((v) => !areas.includes(v))) {
-    notice('Keep each area already used by a task, project, bill or expense.')
+    notice('Keep each area already used by a task, project, bill, expense or estimate.')
     return
   }
   if (

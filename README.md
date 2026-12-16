@@ -45,7 +45,11 @@ To correct the latest entry, open **Completed → Change date**. This recalculat
 
 Use **Expenses → Add expense** for a purchase you already made. Save the date, amount and area, then use **Attach PDF** to keep the private receipt with the entry. Purchases never create a bill, task or reminder.
 
-To estimate a recurring cost, enter the usual number of purchases per month and optionally a higher count. **Log another** keeps the name, area and counts for a new purchase. Each estimate uses the latest counts and average purchase cost for that name and area over the 12 months ending in the selected month. The spending total uses only logged purchases and bill payments dated within that month. Avoid entering the same payment in both sections.
+Use **Expenses → Monthly estimates → Add estimate** to plan a monthly amount without recording a purchase. Choose the first month and area. You can edit or remove the estimate later. It creates no bills, tasks or reminders.
+
+For a forecast based on receipts, enter the usual number of purchases per month and optionally a higher count. **Log another** keeps the name, area and counts for a new purchase. Forecasts use the latest counts and average purchase cost for that name and area over the 12 months ending in the selected month. A manual estimate takes precedence for the same name and area from its first month onward.
+
+Recorded spending includes only logged purchases and bill payments dated within that month. Avoid entering the same payment in both sections.
 
 ## Track lab reports
 

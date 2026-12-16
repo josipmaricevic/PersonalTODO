@@ -1,5 +1,10 @@
-// Plan from reported frequency and observed prices, without creating any obligations.
+export const estimateKey = (entry) => JSON.stringify([entry.area, entry.title.trim().toLowerCase()])
+
+// Estimates never create transactions. A manual amount replaces a matching
+// purchase-based forecast from its first month, even if purchases continue.
 export function spendingForMonth(data, month) {
+  const manualEstimates = (data.monthlyEstimates || []).filter((e) => e.startMonth <= month)
+  const manualKeys = new Set(manualEstimates.map(estimateKey))
   const purchases = [],
     groups = new Map()
   const first = String(Number(month.slice(0, 4)) - 1).padStart(4, '0') + month.slice(4)
@@ -7,7 +12,8 @@ export function spendingForMonth(data, month) {
     const when = entry.date.slice(0, 7)
     if (when > month) continue
     if (when === month) purchases.push(entry)
-    const key = JSON.stringify([entry.area, entry.title.trim().toLowerCase()])
+    const key = estimateKey(entry)
+    if (manualKeys.has(key)) continue
     const group = groups.get(key) || { latest: entry, count: 0, cents: 0 }
     if (entry.date >= group.latest.date) group.latest = entry
     if (when > first) {
@@ -29,5 +35,5 @@ export function spendingForMonth(data, month) {
   }
   const billsPaid = data.payments.reduce((n, p) => (p.paidAt.slice(0, 7) === month ? n + p.cents : n), 0)
   const spent = purchases.reduce((n, p) => n + p.cents, 0)
-  return { purchases, estimates, billsPaid, spent, total: spent + billsPaid }
+  return { purchases, estimates, manualEstimates, billsPaid, spent, total: spent + billsPaid }
 }

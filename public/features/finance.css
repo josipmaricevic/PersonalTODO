@@ -189,6 +189,18 @@
 #sb-desk .fin-expense-note {
   grid-column: 1 / -1;
 }
+#sb-desk .fin-estimates-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+#sb-desk .fin-estimates-head .sd-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
 #sb-desk .fin-plan {
   margin-top: 12px;
   overflow-wrap: anywhere;
