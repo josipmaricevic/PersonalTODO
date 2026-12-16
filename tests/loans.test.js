@@ -136,8 +136,11 @@ test('include the full instalment once on its day and once in the plan, with no 
     startMonth: '2024-01',
     day: 20
   })
+  const unpaid = spendingForMonth(data, '2024-01', '2024-01-20')
+  assert.deepEqual([unpaid.low, unpaid.high], [31700, 32400])
   data.payments.push({ id: 'p', billId: 'bill', month: '2024-01', paidAt: '2024-01-21', cents: 29999 })
-  assert.equal(spendingForMonth(data, '2024-01', '2024-01-21').total, 30699)
+  const paid = spendingForMonth(data, '2024-01', '2024-01-21')
+  assert.deepEqual([paid.low, paid.high, paid.total], [31699, 32399, 30699])
 })
 
 test('workspace validates linked liabilities, payment days, interest rates and uniqueness', () => {

@@ -1,5 +1,5 @@
 import { validDate } from '../public/lib/dates.js'
-import { estimateKey } from '../public/lib/expenses.js'
+import { estimateKey, overlappingIncome } from '../public/lib/expenses.js'
 import { validRoutine } from '../public/lib/routines.js'
 export const MAX_TASKS = 30000
 export function emptyWorkspace() {
@@ -16,6 +16,7 @@ export function emptyWorkspace() {
     payments: [],
     expenses: [],
     monthlyEstimates: [],
+    monthlyIncome: [],
     snapshots: [],
     reports: [],
     activityHistory: []
@@ -133,6 +134,7 @@ export function validate(w) {
       area: text(100),
       cents: integer(1),
       day: integer(1, 31),
+      flexible: one(undefined, true, false),
       startMonth: month,
       endMonth: (x) => x === undefined || maybe(month)(x)
     },
@@ -156,6 +158,16 @@ export function validate(w) {
     )
     for (const e of w.expenses)
       check(e.usual ? e.high >= e.usual : e.high === 0, 'Invalid monthly expense estimate')
+  }
+  if (w.monthlyIncome !== undefined) {
+    records(
+      w.monthlyIncome,
+      { title: text(120), cents: integer(1, 1_000_000_000), startMonth: month, endMonth: maybe(month) },
+      'monthly income'
+    )
+    for (const e of w.monthlyIncome)
+      check(!e.endMonth || e.endMonth >= e.startMonth, 'Invalid income period')
+    check(!overlappingIncome(w.monthlyIncome), 'Overlapping monthly income for the same source')
   }
   if (w.monthlyEstimates !== undefined) {
     records(

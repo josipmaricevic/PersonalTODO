@@ -245,11 +245,14 @@ export function deskModel(data, today, selectedArea = 'All', context = 'desk') {
     ...waiting.filter((p) => p.followUp).map((p) => ({ ...p, kind: 'reply', due: p.followUp }))
   ].sort(dueOrder)
   const week = events.map((e) => {
-    const opens = opensOn(e)
+    const opens = e.kind === 'bill' && e.flexible ? addDays(e.due, -1) : opensOn(e)
     return opens >= today && opens < e.due ? { ...e, due: opens, deadline: e.due } : e
   })
   return {
-    attention: events.filter((e) => opensOn(e) <= today),
+    attention: events.filter((e) => !(e.kind === 'bill' && e.flexible) && opensOn(e) <= today),
+    flexibleBills: upcomingBills
+      .filter((b) => b.flexible && addDays(b.due, -1) <= today)
+      .map((b) => ({ ...b, kind: 'bill' })),
     week: week.filter((e) => e.due >= today && e.due <= end).sort(dueOrder),
     routines: openTasks
       .filter((t) => t.repeatWeeks && opensOn(t) > today)
@@ -511,12 +514,13 @@ export function createWork(app) {
     </section>`
   }
   function attention(d) {
-    return `<section class="sd-panel sd-attention" aria-label="Urgent commitments"><div class="sd-sectionhead"><h2>${icon('bell-ring')}Needs attention</h2><span class="sd-aside-note">Across all areas</span></div>${
-      d.attention
+    return `<section class="sd-panel sd-attention" aria-label="Needs attention"><div class="sd-sectionhead"><h2>${icon('bell-ring')}Needs attention</h2><span class="sd-aside-note">Across all areas</span></div>${
+      [...d.attention, ...d.flexibleBills]
         .map((item) => {
-          const late = item.due < app.today(),
-            ready = item.due > app.today(),
-            bill = item.kind === 'bill',
+          const bill = item.kind === 'bill',
+            flexible = bill && item.flexible,
+            late = !flexible && item.due < app.today(),
+            ready = flexible || item.due > app.today(),
             reply = item.kind === 'reply',
             last = item.repeatWeeks && d.latest.get(item.id)
           const sub = [
@@ -545,7 +549,7 @@ export function createWork(app) {
               : dateDraft?.task.id === item.id
                 ? ''
                 : button('done', 'Done', item.id)
-          return `<div class="sd-urgent-row"><span class="sd-flag${late ? ' late' : ready ? ' work-ready' : ''}">${late ? 'Overdue' : ready ? 'Ready' : 'Due today'}</span><div class="sd-contents">${item.kind === 'task' ? editTaskTitle(item) : `<strong class="sd-row-title">${esc(item.title)}</strong>`}<span class="sd-sub">${sub}${bill ? ' ' + billToggle(item) : item.kind === 'task' ? reminderText(item) : ''}${item.repeatWeeks ? ' ' + dateToggle(item, last) : ''}</span></div>${act}</div>${bill && billOpen(item) ? billForm(item) : item.repeatWeeks ? dateEditor(item) : ''}`
+          return `<div class="sd-urgent-row"><span class="sd-flag${late ? ' late' : ready ? ' work-ready' : ''}">${flexible ? 'Flexible' : late ? 'Overdue' : ready ? 'Ready' : 'Due today'}</span><div class="sd-contents">${item.kind === 'task' ? editTaskTitle(item) : `<strong class="sd-row-title">${esc(item.title)}</strong>`}<span class="sd-sub">${sub}${bill ? ' ' + billToggle(item) : item.kind === 'task' ? reminderText(item) : ''}${item.repeatWeeks ? ' ' + dateToggle(item, last) : ''}</span></div>${act}</div>${bill && billOpen(item) ? billForm(item) : item.repeatWeeks ? dateEditor(item) : ''}`
         })
         .join('') || empty('Nothing overdue or due today. Your next actions are below.')
     }</section>`
@@ -831,8 +835,13 @@ export function createWork(app) {
         `[data-do="work-bill-toggle"][data-id="${CSS.escape(id)}"][data-month="${CSS.escape(month)}"]`
       )
   }
+  function findDeskBill(id, month) {
+    const { bills, flexibleBills } = model()
+    // A flexible bill due on the first can be paid from the previous month's desk.
+    return bills.concat(flexibleBills).find((b) => b.billId === id && b.month === month)
+  }
   function toggleBill(id, month) {
-    const b = model().bills.find((r) => r.billId === id && r.month === month)
+    const b = findDeskBill(id, month)
     if (!b) return
     if (billOpen(b)) {
       billDraft = null
@@ -984,7 +993,7 @@ export function createWork(app) {
             ? 'Project completed. Its open tasks stay in the queue.'
             : 'Project reopened.'
       } else if (a === 'pay') {
-        const bill = model().bills.find((b) => b.billId === id && b.month === el.dataset.month)
+        const bill = findDeskBill(id, el.dataset.month)
         if (!bill) {
           app.notice('This occurrence is already paid or no longer available.')
           return true

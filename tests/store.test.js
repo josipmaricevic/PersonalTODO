@@ -5,6 +5,29 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { Store } from '../server/store.js'
 import { emptyWorkspace, validate } from '../server/model.js'
+test('income accepts legacy workspaces and rejects invalid amounts or duplicate source periods', () => {
+  const w = emptyWorkspace()
+  delete w.monthlyIncome
+  validate(w)
+  const row = { id: 'i', title: 'Salary', startMonth: '2025-01', endMonth: '2025-12', cents: 10000 }
+  w.monthlyIncome = [
+    { ...row, id: 'other', title: ' SALARY ', startMonth: '2026-01', endMonth: '' },
+    row
+  ]
+  validate(w)
+  for (const patch of [
+    { cents: 0 },
+    { cents: 1.5 },
+    { endMonth: '2024-12' },
+    { endMonth: '2026-01' },
+    { endMonth: '' },
+    { startMonth: '2025-13' },
+    { id: 'other' }
+  ]) {
+    w.monthlyIncome[1] = { ...row, ...patch }
+    assert.throws(() => validate(w))
+  }
+})
 test('store saves, rejects stale revision and opens its backup', () => {
   const dir = mkdtempSync(join(tmpdir(), 'switchboard-'))
   const f = join(dir, 'a.db')

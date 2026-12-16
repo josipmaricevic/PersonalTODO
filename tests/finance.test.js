@@ -337,7 +337,7 @@ test('recorded purchases stay out of unpaid bills and estimates never book futur
 })
 test('expense totals follow actual transaction dates and count repeat purchases once each', async () => {
   const sample = { title: 'Coffee', note: '', area: 'Family', usual: 1, high: 2 }
-  const { f, select } = desk(
+  const { app, f, select } = desk(
     {
       ...blank(),
       expenses: [
@@ -355,8 +355,93 @@ test('expense totals follow actual transaction dates and count repeat purchases 
   assert.match(html, /€19.50/)
   assert.match(html, /€6.50 – €13.00/)
   assert.equal(html.split('€6.50 – €13.00').length, 2)
+  const april = spendingForMonth(app.data, '2026-04')
+  assert.deepEqual([april.low, april.high, april.total], [1904, 2554, 1950])
   await select('expense-month', '2026-03')
-  assert.doesNotMatch(f.render('expenses'), /Coffee|€6.50/)
+  const march = spendingForMonth(app.data, '2026-03')
+  assert.deepEqual([march.scheduledBills, march.billsPaid, march.total], [650, 0, 0])
+  assert.match(f.render('expenses'), /class="fin-forecast-total">€6.50</)
+  assert.match(f.render('expenses'), /class="sf-big">€0.00</)
+  assert.doesNotMatch(f.render('expenses'), /Coffee/)
+})
+
+test('paying or reopening a bill updates spending but never adds a second forecast entry', async () => {
+  const { app, f, button } = desk({ ...blank(), bills: [rent, water] }, '2024-01-03')
+  const summary = (month = '2024-01') => spendingForMonth(app.data, month)
+  assert.equal(summary('2023-12').low, 51055)
+  assert.equal(summary('2024-03').low, 1254)
+  const check = (paid) => {
+    const s = summary()
+    assert.deepEqual([s.low, s.high, s.recorded, s.billRows.length], [52309, 52309, paid, 2])
+    assert.match(f.brief('expenses'), /€523.09 in bills/)
+  }
+  check(0)
+  const row = { id: 'water', month: '2024-01' }
+  await button('pay', row)
+  check(1254)
+  app.data.bills[1].cents = 1500
+  check(1254)
+  assert.equal(summary('2024-02').low, 52555)
+  app.data.bills[1].cents = 1254
+  await button('reopen', row)
+  check(0)
+})
+
+test('one-off flexible bill replaces an estimate for that month and area only', async () => {
+  const plan = { id: 'p', title: ' WATER ', area: 'Property', cents: 1000, startMonth: '2023-12' }
+  const { app, f, button, field } = desk({ ...blank(), monthlyEstimates: [plan] }, '2024-01-20')
+  await button('bill-new')
+  field('title', 'Water')
+  field('area', 'Property')
+  field('euros', '12.54')
+  field('day', '17')
+  field('endMonth', '2024-01')
+  f.input({ dataset: { do: 'fin-field', field: 'flexible' }, checked: true })
+  await button('bill-save')
+  assert.equal(app.data.bills[0].flexible, true)
+  assert.match(f.render('bills'), /Flexible/)
+  assert.doesNotMatch(f.render('bills'), /Overdue/)
+  assert.equal(spendingForMonth(app.data, '2024-01').low, 1254)
+  assert.equal(spendingForMonth(app.data, '2024-02').low, 1000)
+  app.data.bills.push({ ...water })
+  app.data.monthlyEstimates.push({ ...plan, id: 'other', area: 'Family' })
+  assert.equal(spendingForMonth(app.data, '2024-01').high, 3508)
+  delete app.data.monthlyEstimates
+  app.data.expenses = [{ ...plan, date: '2024-01-02', usual: 1, high: 2 }]
+  assert.equal(spendingForMonth(app.data, '2024-01').high, 2508)
+})
+
+test('income changes the forecast balance only and allows a new rate after the old one ends', async () => {
+  const { app, f, button, field } = desk({ ...blank(), bills: [rent] }, '2023-12-01')
+  const add = async (start, amount) => {
+    await button('income-new')
+    field('title', 'Salary')
+    field('euros', amount)
+    field('startMonth', start)
+    await button('expense-save')
+  }
+  await add('2023-12', '410,50')
+  const [income] = app.data.monthlyIncome
+  assert.equal(income.cents, 41050)
+  assert.equal(spendingForMonth(app.data, '2023-11').income, 0)
+  assert.match(f.render('expenses'), /Gap after listed income/)
+  await add('2024-01', '550')
+  assert.match(f.render('expenses'), /overlapping month/)
+  assert.equal(app.data.monthlyIncome.length, 1)
+  await button('cancel')
+  await button('income-edit', { id: income.id })
+  field('endMonth', '2023-12')
+  await button('expense-save')
+  await add('2024-01', '550')
+  const jan = spendingForMonth(app.data, '2024-01')
+  assert.deepEqual([jan.balanceLow, jan.balanceHigh, jan.total, jan.low], [3945, 3945, 0, 51055])
+  assert.equal(spendingForMonth(app.data, '2023-12').balanceLow, -10005)
+  await button('income-edit', { id: income.id })
+  await button('estimate-remove')
+  await button('estimate-remove-confirm')
+  assert.equal(app.data.monthlyIncome.length, 1)
+  assert.equal(app.data.monthlyEstimates, undefined)
+  assert.deepEqual(app.data.payments, [])
 })
 
 test('a manual estimate carries forward without payments, purchases, tasks or reminders', async () => {

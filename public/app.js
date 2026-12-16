@@ -124,7 +124,7 @@ const owner = (target) =>
 const intro = {
   health: 'Lab reports, original files and measurements over time.',
   bills: 'Monthly payments, due dates and recorded payments.',
-  expenses: 'Track purchases and estimate monthly costs without setting reminders.',
+  expenses: 'Compare monthly income and estimated expenses. Track spending by payment date.',
   worth: 'Dated personal assets and liabilities. Amounts are private until revealed.',
   reports: 'Weekly, monthly and yearly reviews · Your activity and reflections',
   projects: 'Next actions and dated follow-ups across your projects.',

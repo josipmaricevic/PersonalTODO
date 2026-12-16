@@ -61,6 +61,17 @@
 #sb-desk .fin-arrears h3 {
   font: 600 14px var(--sans);
 }
+#sb-desk .fin-arrears.flexible {
+  color: var(--soft);
+  background: var(--base);
+}
+#sb-desk .fin-flexible {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 15px 6px;
+  font-size: 13px;
+}
 #sb-desk .fin-overdue {
   color: var(--salmon);
 }
@@ -261,4 +272,93 @@
 #sb-desk .fin-fields select {
   max-width: 100%;
   min-width: 0;
+}
+
+#sb-desk .fin-forecast .fin-toolbar {
+  background: var(--raised, #1a2532);
+  gap: 8px;
+}
+#sb-desk .fin-forecast .sf-bills,
+#sb-desk .fin-income .sf-bills {
+  padding-block: 8px 12px;
+}
+#sb-desk .fin-forecast-total {
+  font: 520 clamp(21px, 2.4vw, 32px)/1.25 var(--display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  color: var(--lime);
+  margin: 4px 0 9px;
+}
+#sb-desk .fin-forecast-total span,
+#sb-desk :is(.fin-forecast, .fin-income) .sd-finrow strong span {
+  white-space: nowrap;
+  font: inherit;
+  color: inherit;
+}
+#sb-desk :is(.fin-forecast, .fin-income) .sd-finrow strong {
+  text-align: right;
+}
+#sb-desk .fin-forecast-bills summary {
+  padding: 6px 0;
+  color: var(--lime);
+  cursor: pointer;
+  font-size: 13px;
+}
+#sb-desk .fin-forecast-bills summary small {
+  margin-left: 6px;
+  color: var(--soft);
+  font-size: 12px;
+}
+#sb-desk .fin-forecast-bills summary strong {
+  float: right;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+#sb-desk .fin-forecast-bill,
+#sb-desk .fin-income-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 0;
+  border-top: 1px solid var(--rule);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+#sb-desk .fin-forecast-bill:last-child {
+  border-bottom: 1px solid var(--rule);
+  margin-bottom: 6px;
+}
+#sb-desk .fin-income-row {
+  grid-template-columns: minmax(0, 1fr) max-content auto;
+}
+#sb-desk .fin-income-row:first-child {
+  border: none;
+  padding-top: 3px;
+}
+#sb-desk :is(.fin-income-row, .fin-forecast-bill) .sd-sub {
+  display: block;
+  margin-top: 3px;
+}
+#sb-desk .fin-balance {
+  border-top: 1px solid var(--rule);
+  padding-top: 10px;
+}
+@media (max-width: 680px) {
+  #sb-desk .fin-forecast-bills summary,
+  #sb-desk .fin-income-row button {
+    min-height: 40px;
+    line-height: 28px;
+  }
+  #sb-desk .fin-forecast .fin-toolbar h2 {
+    padding-top: 5px;
+  }
+  #sb-desk :is(.fin-forecast, .fin-income) .sd-finrow {
+    flex-wrap: wrap;
+  }
+  #sb-desk :is(.fin-forecast, .fin-income) .sd-finrow strong {
+    margin-left: auto;
+  }
 }

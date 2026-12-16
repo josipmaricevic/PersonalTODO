@@ -1,4 +1,5 @@
-import { estimateKey, spendingForMonth } from '../lib/expenses.js'
+import { eligible, occurrence, order, monthlyRows } from '../lib/bills.js'
+import { estimateKey, overlappingIncome, spendingForMonth } from '../lib/expenses.js'
 import { fmt, validDate } from '../lib/dates.js'
 import { currentSnapshot, latestSnapshot, monthlyInterest, dueDate } from '../lib/loans.js'
 
@@ -10,21 +11,7 @@ const indexOfMonth = (m) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7)) -
 const atMonth = (i) => String(Math.floor(i / 12)).padStart(4, '0') + '-' + pad((i % 12) + 1)
 const fullDate = (date) => fmt(date, { day: 'numeric', month: 'short', year: 'numeric' })
 const monthLabel = (month) => fmt(month + '-01', { month: 'long', year: 'numeric' })
-const eligible = (bill, month) => bill.startMonth <= month && (!bill.endMonth || bill.endMonth >= month)
-const order = (a, b) =>
-  a.due.localeCompare(b.due) || a.title.localeCompare(b.title) || a.billId.localeCompare(b.billId)
 const sum = (rows) => rows.reduce((total, row) => total + row.cents, 0)
-
-function occurrence(bill, month) {
-  return {
-    billId: bill.id,
-    title: bill.title,
-    area: bill.area,
-    cents: bill.cents,
-    month,
-    due: dueDate(month, bill.day)
-  }
-}
 
 export function openOccurrences(data, asOf) {
   if (!validDate(asOf)) return []
@@ -54,18 +41,6 @@ export function recordPayment(draft, entry, date) {
     cents: bill.cents
   })
   return true
-}
-
-function monthlyRows(data, month) {
-  const paid = new Map(data.payments.filter((p) => p.month === month).map((p) => [p.billId, p]))
-  return data.bills
-    .filter((b) => eligible(b, month) || paid.has(b.id))
-    .map((b) => {
-      const row = occurrence(b, month),
-        payment = paid.get(b.id)
-      return payment ? { ...row, cents: payment.cents, paidAt: payment.paidAt } : row
-    })
-    .sort(order)
 }
 
 function nextUnpaid(data, afterMonth) {
@@ -182,27 +157,30 @@ export function createFinance(app) {
     )}</select></label>`
 
   function estimateEditor(d) {
-    const debts = liabilities().map((h) => [h.id, h.title])
+    const debts = d.income ? [] : liabilities().map((h) => [h.id, h.title])
     if (d.holdingId && !debts.some(([id]) => id === d.holdingId))
       debts.push([d.holdingId, 'Liability missing from current snapshot'])
+    const noun = d.income ? 'income source' : 'estimate'
     const remove = d.confirmRemove
-      ? 'Remove this estimate for all months? ' +
+      ? 'Remove this ' +
+        noun +
+        ' for all months? ' +
         button('estimate-remove-confirm', 'Confirm removal') +
-        button('estimate-keep', 'Keep estimate', 'sd-link')
-      : button('estimate-remove', 'Remove estimate', 'sd-link')
+        button('estimate-keep', 'Keep ' + noun, 'sd-link')
+      : button('estimate-remove', 'Remove ' + noun, 'sd-link')
     return `<section class="sd-panel sf-register fin-editor" id="fin-editor">
-      <div class="sd-sectionhead"><h2>${d.edit ? 'Edit monthly estimate' : 'New monthly estimate'}</h2></div>
+      <div class="sd-sectionhead"><h2>${d.edit ? 'Edit' : 'New'} monthly ${d.income ? 'income' : 'estimate'}</h2></div>
       <div class="fin-fields">
-        ${field('Estimate name', 'title', d.title, 'text', 'maxlength="120" required')}
+        ${field(d.income ? 'Income source' : 'Estimate name', 'title', d.title, 'text', 'maxlength="120" required')}
         ${field('Monthly amount (EUR)', 'euros', d.euros, 'text', 'inputmode="decimal" placeholder="0.00" required')}
         ${field('From month', 'startMonth', d.startMonth, 'month', 'required')}
-        ${areaPicker(d.area)}
+        ${d.income ? field('Last month (optional)', 'endMonth', d.endMonth, 'month') : areaPicker(d.area)}
         ${debts.length ? `<label class="sd-field fin-expense-note">Link to liability<select data-do="fin-loan-link">${options([['', 'No link · estimate only'], ...debts], d.holdingId)}</select></label>` : ''}
         ${d.holdingId ? field('Annual interest (%)', 'annualRate', d.annualRate, 'text', 'inputmode="decimal" placeholder="0.00" required') + field('Payment day', 'loanDay', d.loanDay, 'number', 'min="1" max="31" step="1" required') : ''}
       </div>
-      <p class="fin-help">${d.holdingId ? 'From the first payment month, each instalment counts toward expenses on its due day. Only principal reduces the estimated debt. The latest dated balance is the starting point.' : 'Use this amount each month for planning only. It replaces any forecast for purchases with the same name and area.'}</p>
+      <p class="fin-help">${d.income ? 'Expected income affects the forecast only. To change pay from a future month, end this period first and add the new amount.' : d.holdingId ? 'From the first payment month, each instalment counts toward expenses on its due day. Only principal reduces the estimated debt. The latest dated balance is the starting point.' : 'Use this amount each month for planning only. It replaces any forecast for purchases with the same name and area.'}</p>
       ${d.edit ? `<div class="fin-tools">${remove}</div>` : ''}
-      ${formError()}${buttons('expense-save', 'Save estimate')}
+      ${formError()}${buttons('expense-save', d.income ? 'Save income' : 'Save estimate')}
     </section>`
   }
 
@@ -226,8 +204,74 @@ export function createFinance(app) {
     </section>`
   }
 
+  const range = (low, high) =>
+    low === high ? money(low) : `<span>${money(low)}</span> – <span>${money(high)}</span>`
+
+  function incomeView({ incomeRows, income, balanceLow, balanceHigh }) {
+    const row = (e) => `<div class="fin-income-row">
+      <div><strong class="sd-row-title">${esc(e.title)}</strong><span class="sd-sub">${e.endMonth ? esc(monthLabel(e.startMonth)) + ' – ' + esc(monthLabel(e.endMonth)) : 'From ' + esc(monthLabel(e.startMonth))}</span></div>
+      <b>${money(e.cents)}</b>
+      ${button('income-edit', 'Edit', 'sd-link', ids(e.id) + ' aria-label="Edit income from ' + esc(e.title) + '"')}
+    </div>`
+    return `<section class="sd-panel sf-register fin-income">
+      <div class="sd-sectionhead"><h2>Monthly income</h2>${button('income-new', icon('plus') + 'Add income', 'sd-rowact')}</div>
+      ${
+        incomeRows.length
+          ? `<div class="sf-bills">
+        ${incomeRows.map(row).join('')}
+        ${incomeRows.length > 1 ? `<div class="sd-finrow"><span>Expected income</span><strong>${money(income)}</strong></div>` : ''}
+        <div class="sd-finrow fin-balance"><span>${balanceHigh < 0 ? 'Gap after listed income' : 'Balance after estimated expenses'}</span><strong>${balanceHigh < 0 ? range(-balanceHigh, -balanceLow) : range(balanceLow, balanceHigh)}</strong></div>
+      </div>`
+          : ''
+      }
+    </section>`
+  }
+
+  function expenseForecast(summary, picked) {
+    const {
+      billRows,
+      scheduledBills,
+      scheduledLoans,
+      manualCosts,
+      purchaseLow,
+      purchaseHigh,
+      low,
+      high
+    } = summary
+    const paidCount = billRows.filter((row) => row.paidAt).length
+    const line = (label, amount) =>
+      `<div class="sd-finrow"><span>${label}</span><strong>${amount}</strong></div>`
+    const bill = (row) => `<div class="fin-forecast-bill">
+      <div><strong>${esc(row.title)}</strong><span class="sd-sub">${esc(row.area)} · ${row.flexible ? 'Target' : 'Due'} ${esc(fullDate(row.due))} · ${row.paidAt ? 'Paid ' + esc(fullDate(row.paidAt)) : 'Unpaid'}</span></div>
+      <b>${money(row.cents)}</b></div>`
+    return `<section class="sd-panel sf-register fin-forecast">
+      <div class="fin-toolbar"><h2>Estimated monthly expenses</h2>
+      <div class="fin-page">
+          ${button('expense-prev', icon('chevron-left'), 'sd-iconbtn', 'aria-label="Previous month"')}
+          <label class="fin-picker"><span>Month</span><input type="month" aria-label="Expense month" data-do="fin-expense-month" value="${esc(picked)}"></label>
+          ${button('expense-next', icon('chevron-right'), 'sd-iconbtn', 'aria-label="Next month"')}
+        </div></div>
+      <div class="sf-bills">
+        <div class="fin-forecast-total">${range(low, high)}</div>
+        ${
+          billRows.length
+            ? `<details class="fin-forecast-bills">
+          <summary><span>Bills <small>${paidCount} paid · ${billRows.length - paidCount} unpaid</small></span><strong>${money(scheduledBills)}</strong></summary>
+          ${billRows.map(bill).join('')}
+        </details>`
+            : line('Bills', money(0))
+        }
+        ${scheduledLoans ? line('Loan instalments', money(scheduledLoans)) : ''}
+        ${manualCosts ? line('Other monthly estimates', money(manualCosts)) : ''}
+        ${purchaseHigh ? line('Purchase forecasts', range(purchaseLow, purchaseHigh)) : ''}
+      </div>
+      <p class="sf-footnote">Each bill counts once in its due month. Recorded spending uses the payment date.</p>
+    </section>`
+  }
+
   function expensesView() {
     const picked = expenseMonth || monthOf(dateNow())
+    const summary = spendingForMonth(app.data, picked, dateNow())
     const {
       purchases,
       estimates,
@@ -237,9 +281,8 @@ export function createFinance(app) {
       billsPaid,
       loanExpenses,
       total,
-      low,
-      high
-    } = spendingForMonth(app.data, picked, dateNow())
+      billKeys
+    } = summary
     const row = (e) => `<div class="fin-schedule fin-purchase">
       <div><strong class="sd-row-title">${esc(e.title)}</strong>
         <span class="sd-sub">${esc(fullDate(e.date))} · ${esc(e.area)}</span>
@@ -251,7 +294,8 @@ export function createFinance(app) {
     </div>`
     const manualPlan = (e) => {
       const row = instalments.get(e.id)
-      const active = !e.loan || row
+      const covered = billKeys.has(estimateKey(e))
+      const active = !covered && (!e.loan || row)
       const status = row
         ? row.matched
           ? 'Already recorded'
@@ -263,7 +307,7 @@ export function createFinance(app) {
       <strong class="sd-row-title">${esc(e.title)}</strong>
       <span class="sd-sub">${esc(e.area)} · ${row ? 'Instalment on ' + esc(fullDate(row.due)) : 'From ' + esc(monthLabel(e.startMonth))}</span>
       ${active ? `<div class="fin-range">${money(row?.payment ?? e.cents)}${row ? '' : ' / month'}</div>` : ''}
-      ${e.loan ? `<span class="sd-sub">${status || 'No projected payment this month'}</span>` : ''}
+      ${covered ? '<span class="sd-sub">Included in Bills</span>' : e.loan ? `<span class="sd-sub">${status || 'No projected payment this month'}</span>` : ''}
       ${button('estimate-edit', 'Edit estimate', 'sd-link', ids(e.id) + ' aria-label="Edit estimate for ' + esc(e.title) + '"')}
     </div>`
     }
@@ -275,37 +319,36 @@ export function createFinance(app) {
       ${button('expense-again', 'Log another', 'sd-link', ids(e.id) + ' aria-label="Log another ' + esc(e.title) + '"')}
     </div>`
     return `<div class="sf-fin-grid"><div class="fin-column">
+      ${expenseForecast(summary, picked)}
+      ${incomeView(summary)}
+      ${expenseDraft?.income ? expenseEditor() : ''}
       <section class="sd-panel sf-register">
-        <div class="sd-sectionhead"><h2>Purchases</h2><span class="sd-aside-note">${esc(monthLabel(picked))}</span></div>
-        <div class="fin-toolbar"><div class="fin-page">
-          ${button('expense-prev', icon('chevron-left'), 'sd-iconbtn', 'aria-label="Previous month"')}
-          <label class="fin-picker"><span>Month</span><input type="month" aria-label="Expense month" data-do="fin-expense-month" value="${esc(picked)}"></label>
-          ${button('expense-next', icon('chevron-right'), 'sd-iconbtn', 'aria-label="Next month"')}
-        </div>${button('expense-new', icon('plus') + 'Add expense', 'sd-rowact')}</div>
+        <div class="sd-sectionhead"><h2>Purchases</h2>${button('expense-new', icon('plus') + 'Add expense', 'sd-rowact')}</div>
         <div class="sf-bills">${purchases.map(row).join('') || empty('No purchases recorded for this month.')}</div>
       </section>
-      ${expenseDraft ? expenseEditor() : ''}
+      ${expenseDraft && !expenseDraft.income ? expenseEditor() : ''}
     </div>
     <aside class="sf-fin-aside">
-      <h2>${loanExpenses ? 'Monthly expenses' : 'Recorded spending'}</h2><div class="sf-big">${money(total)}</div>
+      <h2>${loanExpenses ? 'Spending to date' : 'Recorded spending'}</h2><div class="sf-big">${money(total)}</div>
       <div class="sd-finrow"><span>Purchases</span><strong>${money(spent)}</strong></div>
       <div class="sd-finrow"><span>Bills paid</span><strong>${money(billsPaid)}</strong></div>
       ${loanExpenses ? `<div class="sd-finrow"><span>Loan payments (estimated)</span><strong>${money(loanExpenses)}</strong></div>` : ''}
       <div class="sf-aside-rule"></div>
       <div class="fin-estimates-head"><h2>Monthly estimates</h2>${button('estimate-new', icon('plus') + 'Add estimate', 'sd-link')}</div>
-      ${low && (instalments.size || manualEstimates.length + estimates.length > 1) ? `<div class="sd-finrow"><span>Planned costs</span><strong>${money(low)}${low === high ? '' : ' – ' + money(high)}</strong></div>` : ''}
       ${manualEstimates.map(manualPlan).join('')}
       ${estimates.map(plan).join('')}
       <p class="sf-footnote">${estimates.length ? 'Purchase forecasts use the average price over the last 12 months. ' : ''}${instalments.size ? 'Loan payments enter monthly expenses on the due date. A purchase or paid bill with the same name and area replaces the estimate.' : 'Estimates are excluded from recorded spending.'}</p>
     </aside></div>`
   }
 
-  function beginExpense(entry, { again = false, estimate = false } = {}) {
+  function beginExpense(entry, { again = false, estimate = false, income = false } = {}) {
     const edit = Boolean(entry && !again)
     expenseDraft = {
       id: edit ? entry.id : app.id(),
       edit,
-      estimate,
+      estimate: estimate || income,
+      income,
+      endMonth: entry?.endMonth || '',
       holdingId: entry?.loan?.holdingId || '',
       annualRate: entry?.loan ? (entry.loan.rateBps / 100).toFixed(2) : '',
       loanDay: String(entry?.loan?.day || ''),
@@ -331,6 +374,18 @@ export function createFinance(app) {
     if (!title || title.length > 120) return invalid('Enter a name of up to 120 characters.')
     if (!(cents > 0 && cents <= 1_000_000_000))
       return invalid('Enter a positive euro amount up to €10,000,000 with up to two decimal places.')
+    if (d.income) {
+      if (
+        !validMonth(d.startMonth) ||
+        (d.endMonth && (!validMonth(d.endMonth) || d.endMonth < d.startMonth))
+      )
+        return invalid('Choose a first month and an optional last month on or after it.')
+      const entry = { id: d.id, title, cents, startMonth: d.startMonth, endMonth: d.endMonth }
+      const others = (app.data.monthlyIncome || []).filter((e) => e.id !== d.id)
+      if (overlappingIncome([...others, entry]))
+        return invalid('This source already has income for an overlapping month.')
+      return persistEstimate(d, entry)
+    }
     if (!app.areas.includes(d.area)) return invalid('Choose an area.')
     if (d.estimate) {
       if (!validMonth(d.startMonth)) return invalid('Choose a valid first month.')
@@ -407,11 +462,12 @@ export function createFinance(app) {
   }
 
   function persistEstimate(d, entry) {
-    if (d.edit && d.original !== JSON.stringify(app.data.monthlyEstimates?.find((e) => e.id === d.id)))
+    const collection = d.income ? 'monthlyIncome' : 'monthlyEstimates'
+    if (d.edit && d.original !== JSON.stringify(app.data[collection]?.find((e) => e.id === d.id)))
       return invalid('The estimate changed. Cancel and reopen it before editing.')
     return persist(
       (draft) => {
-        const list = (draft.monthlyEstimates ??= [])
+        const list = (draft[collection] ??= [])
         if (!d.edit) list.push(entry)
         else {
           const index = list.findIndex((e) => e.id === d.id)
@@ -425,7 +481,7 @@ export function createFinance(app) {
           expenseMonth = entry.startMonth
         error = ''
       },
-      entry ? 'Monthly estimate saved.' : 'Monthly estimate removed.'
+      (d.income ? 'Monthly income' : 'Monthly estimate') + (entry ? ' saved.' : ' removed.')
     )
   }
 
@@ -433,16 +489,20 @@ export function createFinance(app) {
     const id = ids(row.billId) + ' data-month="' + esc(row.month) + '"'
     const status = row.paidAt
       ? 'Paid'
-      : row.due < dateNow()
-        ? 'Overdue'
-        : row.due === dateNow()
-          ? 'Due today'
-          : 'Scheduled'
+      : row.flexible
+        ? 'Flexible'
+        : row.due < dateNow()
+          ? 'Overdue'
+          : row.due === dateNow()
+            ? 'Due today'
+            : 'Scheduled'
     const detail = row.paidAt
       ? 'Paid ' + fullDate(row.paidAt)
-      : row.month !== currentMonth()
-        ? 'Due ' + fullDate(row.due)
-        : 'Monthly'
+      : row.flexible
+        ? 'Target ' + fullDate(row.due)
+        : row.month !== currentMonth()
+          ? 'Due ' + fullDate(row.due)
+          : 'Monthly'
     return `<div class="sf-billrow"><time datetime="${esc(row.due)}"><strong>${row.due.slice(-2)}</strong>${esc(fmt(row.due, { month: 'short' }).toUpperCase())}</time><div><strong class="sd-row-title">${esc(row.title)}</strong><span class="sd-sub">${esc(row.area)} · ${esc(detail)}</span>${originalControl(row)}</div><span class="sf-bstatus ${row.paidAt ? 'paid' : status === 'Overdue' ? 'fin-overdue' : status === 'Due today' ? 'due' : ''}">${status}</span><b>${money(row.cents)}</b>${button(row.paidAt ? 'reopen' : 'pay', row.paidAt ? 'Reopen' : 'Mark paid', 'sd-rowact', id + ' aria-label="' + esc((row.paidAt ? 'Reopen ' : 'Mark paid ') + row.title + ' for ' + monthLabel(row.month)) + '"')}</div>`
   }
 
@@ -458,7 +518,7 @@ export function createFinance(app) {
         : []
     const next = earlier[0] || open[0] || nextUnpaid(app.data, picked)
     const nextDesc = next
-      ? `${next.due < dateNow() ? 'Was due' : 'Due'} ${fullDate(next.due)}`
+      ? `${next.flexible ? 'Target' : next.due < dateNow() ? 'Was due' : 'Due'} ${fullDate(next.due)}`
       : 'Add a recurring bill to set your next deadline.'
     const filters = [
       ['all', 'All', rows],
@@ -478,7 +538,7 @@ export function createFinance(app) {
       button('prev', icon('chevron-left'), 'sd-iconbtn', 'aria-label="Previous month"') +
       `<label class="fin-picker"><span>Register month</span><input type="month" data-do="fin-month" value="${esc(picked)}"></label>` +
       button('next', icon('chevron-right'), 'sd-iconbtn', 'aria-label="Next month"')
-    return `<div class="sf-fin-grid"><div class="fin-column"><section class="sd-panel sf-register"><div class="sd-sectionhead"><h2>Payment register</h2><span class="sd-aside-note">${esc(monthLabel(picked))}</span></div><div class="fin-toolbar"><div class="fin-page">${changeMonth}</div>${button('bill-new', icon('plus') + 'Add bill')}</div>${earlier.length ? `<div class="fin-arrears"><h3>Overdue from earlier months</h3><span>${earlier.length} unpaid · ${money(sum(earlier))}</span></div><div class="sf-bills">${earlier.map(billRow).join('')}</div>` : ''}<div class="sf-filter" role="group" aria-label="Filter this month’s payments">${filters}</div><div class="sf-bills">${show.length ? show.map(billRow).join('') : empty(filter === 'all' ? 'No bills scheduled for this month. Add a recurring bill to set its first due date.' : filter === 'paid' ? 'No payments recorded for this month.' : 'No unpaid bills for this month.')}</div><div class="fin-paydate"><label class="fin-picker"><span>Payment date</span><input type="date" data-do="fin-paid-date" value="${esc(paymentDate || dateNow())}" max="${dateNow()}"></label><small>Used when you mark a bill paid.</small></div><p class="sf-footnote">Recording a payment updates this register. No money is transferred. <a class="fin-original" href="/bill-import.html">Import matched PDFs</a></p></section>${billDraft ? billEditor() : ''}${scheduleView()}</div><aside class="sf-fin-aside"><h2>${esc(fmt(picked + '-01', { month: 'long' }))} balance</h2><div class="sf-big">${money(sum(open))}</div><p class="sd-sub">Still to pay this month</p><div class="sf-bill-track" aria-hidden="true">${rows.map((r) => `<i class="${r.paidAt ? 'settled' : ''}" style="flex:${r.cents}"></i>`).join('')}</div><div class="sd-finrow"><span>Monthly total</span><strong>${money(sum(rows))}</strong></div><div class="sd-finrow"><span>Recorded paid</span><strong>${money(sum(paid))}</strong></div>${earlier.length ? `<div class="sd-finrow"><span>Earlier unpaid</span><strong>${money(sum(earlier))}</strong></div>` : ''}<div class="sf-aside-rule"></div><h2>Next payment</h2><p class="sf-next">${esc(next?.title || 'No upcoming bills')}</p><p class="sd-sub">${next ? money(next.cents) + ' · ' : ''}${esc(nextDesc)}</p></aside></div>`
+    return `<div class="sf-fin-grid"><div class="fin-column"><section class="sd-panel sf-register"><div class="sd-sectionhead"><h2>Payment register</h2><span class="sd-aside-note">${esc(monthLabel(picked))}</span></div><div class="fin-toolbar"><div class="fin-page">${changeMonth}</div>${button('bill-new', icon('plus') + 'Add bill')}</div>${earlier.length ? `<div class="fin-arrears${earlier.every((r) => r.flexible) ? ' flexible' : ''}"><h3>Unpaid from earlier months</h3><span>${earlier.length} unpaid · ${money(sum(earlier))}</span></div><div class="sf-bills">${earlier.map(billRow).join('')}</div>` : ''}<div class="sf-filter" role="group" aria-label="Filter this month’s payments">${filters}</div><div class="sf-bills">${show.length ? show.map(billRow).join('') : empty(filter === 'all' ? 'No bills scheduled for this month. Add a recurring bill to set its first due date.' : filter === 'paid' ? 'No payments recorded for this month.' : 'No unpaid bills for this month.')}</div><div class="fin-paydate"><label class="fin-picker"><span>Payment date</span><input type="date" data-do="fin-paid-date" value="${esc(paymentDate || dateNow())}" max="${dateNow()}"></label><small>Used when you mark a bill paid.</small></div><p class="sf-footnote">Recording a payment updates this register. No money is transferred. <a class="fin-original" href="/bill-import.html">Import matched PDFs</a></p></section>${billDraft ? billEditor() : ''}${scheduleView()}</div><aside class="sf-fin-aside"><h2>${esc(fmt(picked + '-01', { month: 'long' }))} balance</h2><div class="sf-big">${money(sum(open))}</div><p class="sd-sub">Still to pay this month</p><div class="sf-bill-track" aria-hidden="true">${rows.map((r) => `<i class="${r.paidAt ? 'settled' : ''}" style="flex:${r.cents}"></i>`).join('')}</div><div class="sd-finrow"><span>Monthly total</span><strong>${money(sum(rows))}</strong></div><div class="sd-finrow"><span>Recorded paid</span><strong>${money(sum(paid))}</strong></div>${earlier.length ? `<div class="sd-finrow"><span>Earlier unpaid</span><strong>${money(sum(earlier))}</strong></div>` : ''}<div class="sf-aside-rule"></div><h2>Next payment</h2><p class="sf-next">${esc(next?.title || 'No upcoming bills')}</p><p class="sd-sub">${next ? money(next.cents) + ' · ' : ''}${esc(nextDesc)}</p></aside></div>`
   }
 
   function scheduleView() {
@@ -505,7 +565,10 @@ export function createFinance(app) {
     return `<section class="sd-panel sf-register fin-editor" id="fin-editor"><div class="sd-sectionhead"><h2>${d.edit ? 'Edit recurring bill' : 'New recurring bill'}</h2></div><div class="fin-fields">${field('Bill name', 'title', d.title, 'text', 'maxlength="120" required autofocus')}${field('Amount (EUR)', 'euros', d.euros, 'text', 'inputmode="decimal" placeholder="0.00" required')}<label class="sd-field">Area<select data-do="fin-field" data-field="area">${options(
       app.areas.map((a) => [a, a]),
       d.area
-    )}</select></label>${field('Due day each month', 'day', d.day, 'number', 'min="1" max="31" step="1" required')}${field('First month', 'startMonth', d.startMonth, 'month', 'required')}${field('Last month (optional)', 'endMonth', d.endMonth, 'month')}</div><p class="fin-help">Shorter months use their last day. Set a last month to stop recurrence. Changes apply to unpaid bills. Recorded payment amounts are kept.</p>${remove}${formError()}${buttons('bill-save', 'Save bill')}</section>`
+    )}</select></label>${field('Due day each month', 'day', d.day, 'number', 'min="1" max="31" step="1" required')}${field('First month', 'startMonth', d.startMonth, 'month', 'required')}${field('Last month (optional)', 'endMonth', d.endMonth, 'month')}</div>
+    <label class="fin-flexible"><input type="checkbox" data-do="fin-field" data-field="flexible" ${d.flexible ? 'checked' : ''}> Flexible due date</label>
+    <p class="fin-help">Flexible bills appear on the Action desk one day early and stay visible without an overdue alert.</p>
+    <p class="fin-help">Use the same first and last month for a single bill. Shorter months use their last day. Changes apply to unpaid bills only.</p>${remove}${formError()}${buttons('bill-save', 'Save bill')}</section>`
   }
 
   function snapshotOptions(snaps) {
@@ -604,6 +667,7 @@ export function createFinance(app) {
           area: bill.area,
           euros: (bill.cents / 100).toFixed(2),
           day: String(bill.day),
+          flexible: bill.flexible,
           startMonth: bill.startMonth,
           endMonth: bill.endMonth || ''
         }
@@ -685,6 +749,7 @@ export function createFinance(app) {
       area: d.area,
       cents,
       day,
+      ...(d.flexible ? { flexible: true } : {}),
       startMonth: d.startMonth,
       endMonth: d.endMonth
     }
@@ -750,6 +815,14 @@ export function createFinance(app) {
     const { do: action, id, month: period, key } = target.dataset
     if (busy && action?.startsWith('fin-')) return true
     switch (action) {
+      case 'fin-income-new':
+        beginExpense(null, { income: true })
+        return true
+      case 'fin-income-edit': {
+        const entry = app.data.monthlyIncome?.find((e) => e.id === id)
+        if (entry) beginExpense(entry, { income: true })
+        return true
+      }
       case 'fin-estimate-new':
         beginExpense(null, { estimate: true })
         return true
@@ -898,6 +971,7 @@ export function createFinance(app) {
         'title',
         'date',
         'startMonth',
+        'endMonth',
         'euros',
         'area',
         'note',
@@ -910,6 +984,7 @@ export function createFinance(app) {
       expenseDraft[field] = target.value
     if (billDraft && ['title', 'area', 'euros', 'day', 'startMonth', 'endMonth'].includes(field))
       billDraft[field] = target.value
+    if (billDraft && field === 'flexible') billDraft.flexible = target.checked
     if (snapshotDraft) {
       if (!id && field === 'date') snapshotDraft.date = target.value
       else if (['title', 'kind', 'euros', 'valuedAt'].includes(field)) {
@@ -960,7 +1035,7 @@ export function createFinance(app) {
     if (view === 'bills') {
       const all = openOccurrences(app.data, dateNow()),
         next = all[0],
-        late = all.filter((r) => r.due < dateNow()),
+        late = all.filter((r) => !r.flexible && r.due < dateNow()),
         current = all.filter((r) => r.month === monthOf(dateNow()))
       details = [
         [
@@ -984,7 +1059,15 @@ export function createFinance(app) {
       const summary = spendingForMonth(app.data, picked, dateNow())
       details = [
         [
-          monthLabel(picked),
+          'Estimated expenses · ' + monthLabel(picked),
+          app.eur(summary.low / 100) +
+            (summary.low === summary.high ? '' : ' – ' + app.eur(summary.high / 100)) +
+            ' including ' +
+            app.eur(summary.scheduledBills / 100) +
+            ' in bills due this month.'
+        ],
+        [
+          'Spending to date',
           app.eur(summary.total / 100) +
             (summary.loanExpenses
               ? ' including ' + app.eur(summary.loanExpenses / 100) + ' in projected loan payments.'

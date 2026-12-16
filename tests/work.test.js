@@ -47,6 +47,53 @@ const project = (id, fields = {}) => ({
 })
 const date = '2027-01-02'
 
+test('a flexible bill appears a day early even across New Year, stays quiet and clears on payment', async () => {
+  const data = empty()
+  data.bills.push({
+    id: 'heat',
+    title: 'Heating',
+    area: 'Property',
+    day: 1,
+    cents: 1234,
+    startMonth: '2027-01',
+    endMonth: '2027-01',
+    flexible: true
+  })
+  const before = deskModel(data, '2026-12-30')
+  assert.equal(before.flexibleBills.length, 0)
+  assert.equal(before.week[0].due, '2026-12-31')
+  assert.equal(before.week[0].deadline, '2027-01-01')
+  for (const day of ['2026-12-31', '2027-01-01', '2027-01-02']) {
+    const desk = deskModel(data, day)
+    assert.equal(desk.attention.length, 0)
+    assert.deepEqual(
+      desk.flexibleBills.map((b) => b.due),
+      ['2027-01-01']
+    )
+  }
+  const work = createWork({
+    data,
+    areas,
+    area: 'All',
+    view: 'desk',
+    today: () => '2026-12-31',
+    icon: () => '',
+    esc: String,
+    eur: String,
+    render() {},
+    notice() {},
+    mutate: async (fn) => {
+      fn(data)
+      return true
+    }
+  })
+  assert.match(work.render('desk'), /Flexible/)
+  await work.click({ dataset: { do: 'work-pay', id: 'heat', month: '2027-01' } })
+  assert.equal(data.payments[0].paidAt, '2026-12-31')
+  assert.equal(deskModel(data, date).flexibleBills.length, 0)
+  assert.equal(deskModel(data, '2027-02-01').bills.length, 0)
+})
+
 test('attention includes past-due tasks, recurring bills and follow-ups outside the action queue filters', () => {
   const data = empty()
   data.tasks.push(
